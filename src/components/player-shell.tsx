@@ -692,6 +692,54 @@ export function PlayerShell({
       if (mediaHealthyRef.current) setError('');
       reportVideoHeight();
     });
+
+    // —— 手机自动横屏（站长定制）——
+    // 触屏设备竖屏打开横屏视频时，首次播放自动进全屏，并尝试锁定横屏方向；
+    // 竖屏视频（如竖屏短剧）不触发。用户手动退出全屏后，本集不再自动进入，
+    // 换集（loadedmetadata）后重置。iOS Safari 不支持元素全屏与方向锁定，
+    // 相关调用会静默失败，不影响正常播放（仍可手动点全屏按钮）。
+    let autoFsEntered = false;
+    let autoFsExitedByUser = false;
+    const tryLockLandscape = () => {
+      try {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const orientation = (screen as any).orientation;
+        const lockResult = orientation?.lock?.('landscape');
+        if (lockResult && typeof lockResult.catch === 'function') {
+          lockResult.catch(() => undefined);
+        }
+      } catch { /* 不支持方向锁定时静默 */ }
+    };
+    art.on('video:loadedmetadata', () => {
+      autoFsEntered = false;
+      autoFsExitedByUser = false;
+    });
+    art.on('fullscreen', (state: boolean) => {
+      if (state) {
+        // 手动点全屏进入时也顺带尝试锁横屏（部分浏览器自动进入会被手势策略拦截，
+        // 这条路径由真实点击驱动，成功率更高）
+        if (touchPointer) tryLockLandscape();
+        return;
+      }
+      if (autoFsEntered) autoFsExitedByUser = true;
+      try {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (screen as any).orientation?.unlock?.();
+      } catch { /* 忽略 */ }
+    });
+    art.on('video:playing', () => {
+      if (!touchPointer || autoFsExitedByUser) return;
+      const video = art.video;
+      if (!video || !video.videoWidth || !video.videoHeight) return;
+      if (video.videoWidth <= video.videoHeight) return;
+      if (window.innerWidth >= window.innerHeight) return;
+      if (art.fullscreen || art.fullscreenWeb) return;
+      autoFsEntered = true;
+      try {
+        art.fullscreen = true;
+      } catch { /* iOS 等不支持时静默 */ }
+      tryLockLandscape();
+    });
     art.on('video:error', () => {
       mediaHealthyRef.current = false;
       // 起播阶段的 video 元素级错误（MSE/解码偶发失败）：重建一次播放链路自愈，
