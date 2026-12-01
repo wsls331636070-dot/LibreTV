@@ -148,6 +148,12 @@ db.version(4).stores({
   offlineEpisodes: 'episodeKey, createdAt',
 });
 
+// v5：favorites 补 addedAt 索引。收藏面板按 addedAt 倒序读取，v4 漏建此索引，
+// orderBy('addedAt') 会抛 SchemaError 并触发整页错误边界（2026-12-01 线上事故）。
+db.version(5).stores({
+  favorites: 'id, updatedAt, addedAt',
+});
+
 export const MAX_HISTORY = 100;
 export const MAX_SEARCH_HISTORY = 10;
 
