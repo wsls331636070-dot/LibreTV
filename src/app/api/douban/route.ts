@@ -17,10 +17,12 @@ export async function GET(req: Request) {
 
   try {
     const items = await fetchDoubanRecommend(type, tag, pageStart, pageSize);
-    // 推荐列表变化慢：边缘缓存 5 分钟 + 10 分钟 stale-while-revalidate，二次打开近乎秒回
+    // 不做共享边缘缓存：本接口靠查询参数区分分类/分页，共享缓存串键会把同一份
+    // 列表发给所有参数组合（与榜单接口 2026-12-01 事故同源）。服务端已有内存
+    // 缓存兜底，这里显式 private, no-store。
     return NextResponse.json(
       { items },
-      { headers: { 'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600' } }
+      { headers: { 'Cache-Control': 'private, no-store' } }
     );
   } catch (err) {
     return NextResponse.json(

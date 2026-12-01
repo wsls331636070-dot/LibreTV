@@ -16,10 +16,12 @@ export async function GET(req: Request) {
 
   try {
     const items = await fetchHotList(id);
-    // 榜单变化慢：边缘缓存 5 分钟 + 10 分钟 stale-while-revalidate，二次打开近乎秒回
+    // 不做共享边缘缓存：本接口靠 ?id= 区分榜单，共享缓存一旦串键会把同一份榜单
+    // 发给所有 id（2026-12-01 榜单页各分区数据相同事故）。服务端已有 1 小时内存
+    // 缓存兜底上游压力，这里显式 private, no-store，杜绝 CDN/代理按路径串缓存。
     return NextResponse.json(
       { items },
-      { headers: { 'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600' } }
+      { headers: { 'Cache-Control': 'private, no-store' } }
     );
   } catch (err) {
     return NextResponse.json(
