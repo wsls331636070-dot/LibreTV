@@ -148,13 +148,10 @@ export function AggregatedCard({
       : undefined;
 
   return (
-    <div
-      ref={inViewRef}
-      className={cn('card pressable', !multi && 'hover:scale-[1.02] hover:shadow-md', multi && expanded && 'ring-1 ring-accent/40')}
-    >
-      {/* 不用 h-full：展开面板需要撑高卡片，等高裁切会让面板不可见 */}
+    <div ref={inViewRef} className="group pressable">
+      {/* 竖海报卡：海报在上（2:3、圆角），标题/元信息在海报下方；展开面板跟在卡片下方 */}
       <div
-        className="flex h-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/60"
+        className="cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 rounded-[14px]"
         role="button"
         tabIndex={0}
         aria-expanded={multi ? expanded : undefined}
@@ -166,8 +163,13 @@ export function AggregatedCard({
           }
         }}
       >
-        {showImg ? (
-          <div className="relative flex-shrink-0 w-[105px] sm:w-[120px] aspect-[2/3] bg-chip">
+        <div
+          className={cn(
+            'relative aspect-[2/3] rounded-[14px] overflow-hidden bg-chip transition-shadow',
+            multi && expanded && 'ring-2 ring-accent/60'
+          )}
+        >
+          {showImg ? (
             <SmartImage
               url={group.pic}
               mode={imageProxyMode}
@@ -176,57 +178,76 @@ export function AggregatedCard({
               className="absolute inset-0 h-full w-full object-cover"
               onExhausted={() => setImgFailed(true)}
             />
-            <div className="absolute inset-0 bg-gradient-to-r from-black/30 to-transparent" />
-            {multi && (
-              <span className="absolute top-1.5 left-1.5 tag bg-black/70 text-accent font-medium">
-                {group.items.length} 源
-              </span>
-            )}
-          </div>
-        ) : (
-          <div className="relative flex-shrink-0 w-[105px] sm:w-[120px] aspect-[2/3] bg-chip flex items-center justify-center">
-            <svg className="w-8 h-8 text-faint" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M7 4v16m10-16v16M3 6a1 1 0 011-1h1a1 1 0 011 1v12a1 1 0 01-1 1H4a1 1 0 01-1-1V6zm4 0a1 1 0 011-1h1a1 1 0 011 1v12a1 1 0 01-1 1h-1a1 1 0 01-1-1V6zm8 0a1 1 0 011-1h1a1 1 0 011 1v12a1 1 0 01-1 1h-1a1 1 0 01-1-1V6zm4 0a1 1 0 011-1h1a1 1 0 011 1v12a1 1 0 01-1 1h-1a1 1 0 01-1-1V6z" />
-            </svg>
-            {multi && (
-              <span className="absolute top-1.5 left-1.5 tag bg-black/70 text-accent font-medium">
-                {group.items.length} 源
-              </span>
-            )}
-          </div>
-        )}
-
-        <div className="p-2.5 flex flex-col flex-grow min-w-0">
-          <div className="flex-grow">
-            <h3 className="font-semibold text-sm text-content mb-1.5 line-clamp-2" title={group.name}>
-              {group.name}
-            </h3>
-            <div className="flex flex-wrap gap-1 mb-1.5">
-              {group.typeName && <span className="tag bg-accent/15 text-accent">{group.typeName}</span>}
-              {group.year && <span className="tag bg-purple-500/15 text-purple-600 dark:text-purple-300">{group.year}</span>}
-              {doubanMeta?.rating != null && (
-                <span className="tag bg-rating/15 text-rating font-semibold">★ {doubanMeta.rating.toFixed(1)}</span>
-              )}
-              {adult && <span className="tag bg-pink-500/15 text-pink-600 dark:text-pink-400">(18+)</span>}
-              {/* 单源卡片没有展开列表，画质只能在这里露出；失败态可点重试 */}
-              {singleKey && (
-                <QualityBadge
-                  entry={qualities[singleKey]}
-                  loading={probing[singleKey]}
-                  onRetry={singleItem ? () => retry([singleItem]) : undefined}
-                />
-              )}
+          ) : (
+            <div className="absolute inset-0 flex items-center justify-center">
+              <svg className="w-10 h-10 text-faint" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M7 4v16m10-16v16M3 6a1 1 0 011-1h1a1 1 0 011 1v12a1 1 0 01-1 1H4a1 1 0 01-1-1V6zm4 0a1 1 0 011-1h1a1 1 0 011 1v12a1 1 0 01-1 1h-1a1 1 0 01-1-1V6zm8 0a1 1 0 011-1h1a1 1 0 011 1v12a1 1 0 01-1 1h-1a1 1 0 01-1-1V6zm4 0a1 1 0 011-1h1a1 1 0 011 1v12a1 1 0 01-1 1h-1a1 1 0 01-1-1V6z" />
+              </svg>
             </div>
-            <p className="text-xs text-muted line-clamp-2 mb-2">{group.remarks || '暂无介绍'}</p>
-          </div>
-          <div className="flex items-center justify-between gap-1.5 mt-auto pt-1.5 border-t border-line">
-            <span className="tag bg-chip text-muted truncate max-w-[55%]">
-              {multi ? `${group.items.length} 个来源` : group.items[0].sourceName}
+          )}
+          <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/45 to-transparent pointer-events-none" />
+          {multi && (
+            <span className="absolute top-2 left-2 tag bg-black/70 text-white font-medium backdrop-blur-sm">
+              {group.items.length} 源
             </span>
+          )}
+          {doubanMeta?.rating != null && (
+            <span className="absolute top-2 right-2 tag bg-black/70 text-rating font-semibold backdrop-blur-sm">
+              ★ {doubanMeta.rating.toFixed(1)}
+            </span>
+          )}
+          {/* hover：海报中央圆形播放按钮（多源时为展开提示） */}
+          <span className="absolute inset-0 flex items-center justify-center bg-black/35 opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none">
+            <span className="w-12 h-12 rounded-full bg-black/55 backdrop-blur-sm flex items-center justify-center">
+              {multi ? (
+                <svg className={cn('w-5 h-5 text-white transition-transform', expanded && 'rotate-180')} fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+                </svg>
+              ) : (
+                <svg className="w-5 h-5 text-white translate-x-[2px]" fill="currentColor" viewBox="0 0 24 24" aria-hidden>
+                  <path d="M8 5v14l11-7z" />
+                </svg>
+              )}
+            </span>
+          </span>
+        </div>
+
+        <div className="pt-2.5 px-0.5">
+          <h3 className="font-semibold text-[15px] leading-snug text-content line-clamp-1" title={group.name}>
+            {group.name}
+          </h3>
+          <p className="mt-1 text-xs text-faint truncate">
+            {[group.typeName, group.year, multi ? `${group.items.length} 个来源` : group.items[0].sourceName]
+              .filter(Boolean)
+              .join(' · ')}
+          </p>
+          <div className="mt-1.5 flex items-center gap-1.5 min-h-[22px]">
+            {adult && <span className="tag bg-danger/15 text-danger">(18+)</span>}
+            {/* 单源卡片没有展开列表，画质只能在这里露出；失败态可点重试 */}
+            {singleKey && (
+              <QualityBadge
+                entry={qualities[singleKey]}
+                loading={probing[singleKey]}
+                onRetry={singleItem ? () => retry([singleItem]) : undefined}
+              />
+            )}
+            {/* 多源收起态先给结论：最高画质比「N 个来源」更影响要不要点开 */}
+            {multi && progress.best && (
+              <span
+                className="tag bg-accent/15 text-accent font-medium"
+                title={
+                  progress.known < progress.total
+                    ? `已探到 / 实测的最高画质（${progress.known}/${progress.total} 个来源已有结论）`
+                    : '已探到 / 实测的最高画质'
+                }
+              >
+                {progress.best}
+              </span>
+            )}
             {/* 直接播放：跳过详情弹窗，用第一个来源从第 1 集开始（想选集再点卡片进详情） */}
             <button
               type="button"
-              className="btn-primary btn-sm shrink-0"
+              className="btn-primary btn-sm shrink-0 ml-auto !rounded-full"
               aria-label={`直接播放 ${group.name}`}
               onClick={(e) => {
                 e.stopPropagation();
@@ -250,37 +271,27 @@ export function AggregatedCard({
               播放
             </button>
             {multi && (
-              <span className="flex items-center gap-1 shrink-0">
-                {/* 收起态先给结论：最高画质比「N 个来源」更影响要不要点开 */}
-                {progress.best && (
-                  <span
-                    className="tag bg-accent/15 text-accent font-medium"
-                    title={
-                      progress.known < progress.total
-                        ? `已探到 / 实测的最高画质（${progress.known}/${progress.total} 个来源已有结论）`
-                        : '已探到 / 实测的最高画质'
-                    }
-                  >
-                    {progress.best}
-                  </span>
-                )}
-                <svg
-                  className={cn('w-4 h-4 text-faint transition-transform', expanded && 'rotate-180')}
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                  aria-hidden
-                >
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-                </svg>
-              </span>
+              <svg
+                className={cn('w-4 h-4 text-faint transition-transform shrink-0', expanded && 'rotate-180')}
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+                aria-hidden
+              >
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+              </svg>
             )}
           </div>
+          {group.remarks && (
+            <p className="mt-1 text-xs text-muted line-clamp-1" title={group.remarks}>
+              {group.remarks}
+            </p>
+          )}
         </div>
       </div>
 
       {multi && expanded && (
-        <div className="border-t border-line p-2.5 animate-fade-in">
+        <div className="mt-3 rounded-xl border border-line bg-card p-2.5 animate-fade-in">
           <div className="flex items-baseline justify-between gap-2 mb-1.5">
             <p className="text-[10px] text-faint">
               选择来源
@@ -320,7 +331,7 @@ export function AggregatedCard({
                     'bg-chip hover:border-accent hover:bg-accent/10',
                     'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50',
                     isBest ? 'border-accent/50' : 'border-line',
-                    item.isAdult && 'border-pink-500/30'
+                    item.isAdult && 'border-danger/40'
                   )}
                   onClick={(e) => {
                     e.stopPropagation();
@@ -374,7 +385,7 @@ export function VideoCard({ item, onClick }: { item: SearchResultItem; onClick: 
 
   return (
     <div
-      className="card cursor-pointer hover:scale-[1.02] hover:shadow-md h-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+      className="group cursor-pointer pressable focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 rounded-[14px]"
       role="button"
       tabIndex={0}
       onClick={onClick}
@@ -386,49 +397,55 @@ export function VideoCard({ item, onClick }: { item: SearchResultItem; onClick: 
         }
       }}
     >
-      <div className="flex h-full">
+      <div className="relative aspect-[2/3] rounded-[14px] overflow-hidden bg-chip">
         {showImg ? (
-          <div className="relative flex-shrink-0 w-[105px] sm:w-[120px] aspect-[2/3] bg-chip">
-            <SmartImage
-              url={item.pic}
-              mode={imageProxyMode}
-              customProxy={customImageProxy}
-              alt={item.name}
-              className="h-full w-full object-cover"
-              onExhausted={() => setImgFailed(true)}
-            />
-            <div className="absolute inset-0 bg-gradient-to-r from-black/30 to-transparent" />
-          </div>
+          <SmartImage
+            url={item.pic}
+            mode={imageProxyMode}
+            customProxy={customImageProxy}
+            alt={item.name}
+            className="absolute inset-0 h-full w-full object-cover"
+            onExhausted={() => setImgFailed(true)}
+          />
         ) : (
-          <div className="flex-shrink-0 w-[105px] sm:w-[120px] aspect-[2/3] bg-chip flex items-center justify-center">
-            <svg className="w-8 h-8 text-faint" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <div className="absolute inset-0 flex items-center justify-center">
+            <svg className="w-10 h-10 text-faint" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M7 4v16m10-16v16M3 6a1 1 0 011-1h1a1 1 0 011 1v12a1 1 0 01-1 1H4a1 1 0 01-1-1V6zm4 0a1 1 0 011-1h1a1 1 0 011 1v12a1 1 0 01-1 1h-1a1 1 0 01-1-1V6zm8 0a1 1 0 011-1h1a1 1 0 011 1v12a1 1 0 01-1 1h-1a1 1 0 01-1-1V6zm4 0a1 1 0 011-1h1a1 1 0 011 1v12a1 1 0 01-1 1h-1a1 1 0 01-1-1V6z" />
             </svg>
           </div>
         )}
-
-        <div className="p-2.5 flex flex-col flex-grow min-w-0">
-          <div className="flex-grow">
-            <h3 className="font-semibold text-sm text-content mb-1.5 line-clamp-2" title={item.name}>
-              {item.name}
-            </h3>
-            <div className="flex flex-wrap gap-1 mb-1.5">
-              {item.typeName && <span className="tag bg-accent/15 text-accent">{item.typeName}</span>}
-              {item.year && <span className="tag bg-purple-500/15 text-purple-600 dark:text-purple-300">{item.year}</span>}
-            </div>
-            <p className="text-xs text-muted line-clamp-2 mb-2">{formatRemarks(item.remarks) || '暂无介绍'}</p>
-          </div>
-          <div className="flex items-center justify-between mt-auto pt-1.5 border-t border-line">
-            <span className="tag bg-chip text-muted truncate max-w-[80%]">{item.sourceName}</span>
-          </div>
-        </div>
+        <span className="absolute inset-0 flex items-center justify-center bg-black/35 opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none">
+          <span className="w-12 h-12 rounded-full bg-black/55 backdrop-blur-sm flex items-center justify-center">
+            <svg className="w-5 h-5 text-white translate-x-[2px]" fill="currentColor" viewBox="0 0 24 24" aria-hidden>
+              <path d="M8 5v14l11-7z" />
+            </svg>
+          </span>
+        </span>
+      </div>
+      <div className="pt-2.5 px-0.5">
+        <h3 className="font-semibold text-[15px] leading-snug text-content line-clamp-1" title={item.name}>
+          {item.name}
+        </h3>
+        <p className="mt-1 text-xs text-faint truncate">
+          {[item.typeName, item.year, item.sourceName].filter(Boolean).join(' · ')}
+        </p>
+        <p className="mt-1 text-xs text-muted line-clamp-1">{formatRemarks(item.remarks) || '暂无介绍'}</p>
       </div>
     </div>
   );
 }
 
-/** 豆瓣推荐卡片（无来源徽章，点击直接搜索） */
-export function DoubanCard({ item, onClick }: { item: { title: string; cover: string; rating?: string }; onClick: () => void }) {
+/** 豆瓣推荐卡片（无来源徽章，点击直接搜索）：竖海报 + 海报下方标题/类型行 */
+export function DoubanCard({
+  item,
+  rank,
+  onClick,
+}: {
+  item: { title: string; cover: string; rating?: string; isTv?: boolean };
+  /** 榜单名次（1 起）：给出时在海报左上角压大号名次数字，前三名品牌红 */
+  rank?: number;
+  onClick: () => void;
+}) {
   const imageProxyMode = useAppStore((s) => s.imageProxyMode);
   const customImageProxy = useAppStore((s) => s.customImageProxy);
   const [imgFailed, setImgFailed] = useState(false);
@@ -436,7 +453,7 @@ export function DoubanCard({ item, onClick }: { item: { title: string; cover: st
 
   return (
     <div
-      className="card cursor-pointer hover:scale-[1.03] hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+      className="group cursor-pointer pressable focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 rounded-[14px]"
       role="button"
       tabIndex={0}
       onClick={onClick}
@@ -448,33 +465,55 @@ export function DoubanCard({ item, onClick }: { item: { title: string; cover: st
         }
       }}
     >
-      <div className="relative aspect-[2/3] bg-chip">
+      <div className="relative aspect-[2/3] rounded-[14px] overflow-hidden bg-chip">
         {item.cover && !imgFailed ? (
           <SmartImage
             url={item.cover}
             mode={imageProxyMode}
             customProxy={customImageProxy}
             alt={item.title}
-            className="w-full h-full object-cover"
+            className="absolute inset-0 w-full h-full object-cover"
             onExhausted={() => setImgFailed(true)}
           />
         ) : (
-          <div className="w-full h-full flex items-center justify-center bg-chip">
-            <svg className="w-8 h-8 text-faint" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <div className="absolute inset-0 flex items-center justify-center">
+            <svg className="w-10 h-10 text-faint" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M7 4v16m10-16v16M3 6a1 1 0 011-1h1a1 1 0 011 1v12a1 1 0 01-1 1H4a1 1 0 01-1-1V6zm4 0a1 1 0 011-1h1a1 1 0 011 1v12a1 1 0 01-1 1h-1a1 1 0 01-1-1V6zm8 0a1 1 0 011-1h1a1 1 0 011 1v12a1 1 0 01-1 1h-1a1 1 0 01-1-1V6zm4 0a1 1 0 011-1h1a1 1 0 011 1v12a1 1 0 01-1 1h-1a1 1 0 01-1-1V6z" />
             </svg>
           </div>
         )}
+        {rank != null && (
+          <span
+            aria-label={`第 ${rank} 名`}
+            className={cn(
+              'absolute left-2 top-1 text-[26px] leading-none font-black drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)]',
+              rank <= 3 ? 'text-[#e50914]' : 'text-white'
+            )}
+          >
+            {rank}
+          </span>
+        )}
         {item.rating && (
-          <span className={cn('absolute top-1.5 right-1.5 tag bg-black/70 text-rating font-medium')}>
+          <span className="absolute top-2 right-2 tag bg-black/70 text-rating font-semibold backdrop-blur-sm">
             ★ {item.rating}
           </span>
         )}
+        {/* hover：海报中央圆形播放按钮 */}
+        <span className="absolute inset-0 flex items-center justify-center bg-black/35 opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none">
+          <span className="w-12 h-12 rounded-full bg-black/55 backdrop-blur-sm flex items-center justify-center">
+            <svg className="w-5 h-5 text-white translate-x-[2px]" fill="currentColor" viewBox="0 0 24 24" aria-hidden>
+              <path d="M8 5v14l11-7z" />
+            </svg>
+          </span>
+        </span>
       </div>
-      <div className="p-2">
-        <div className="text-xs font-medium text-content truncate" title={item.title}>
+      <div className="pt-2.5 px-0.5">
+        <div className="text-sm font-semibold leading-snug text-content truncate" title={item.title}>
           {item.title}
         </div>
+        {typeof item.isTv === 'boolean' && (
+          <div className="mt-0.5 text-xs text-faint">{item.isTv ? '剧集' : '电影'}</div>
+        )}
       </div>
     </div>
   );

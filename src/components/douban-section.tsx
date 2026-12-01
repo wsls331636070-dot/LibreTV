@@ -6,14 +6,10 @@ import { api } from '@/lib/client-api';
 import { useAppStore } from '@/lib/store';
 import { cn } from '@/lib/utils';
 import type { DoubanItem } from '@/lib/types';
-import {
-  MOVIE_TAGS,
-  TV_TAGS,
-  normalizeDoubanCategories,
-  type DoubanCategory,
-} from '@/lib/douban-categories';
+import { normalizeDoubanCategories, type DoubanCategory } from '@/lib/douban-categories';
 import { mergeRecommendationPages, nextRecommendationOffset, RECOMMEND_PAGE_SIZE } from '@/lib/recommendation-pages';
 import { DoubanCard } from './video-card';
+import { Shelf, ShelfSkeleton, SHELF_ITEM_CLASS } from './shelf';
 
 const WEEKDAYS = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
 
@@ -28,35 +24,133 @@ export function RecommendSection({ onPick }: { onPick: (title: string) => void }
   return <DoubanView onPick={onPick} />;
 }
 
+/* —— 首页分类胶囊：全部对应现有豆瓣标签（MOVIE_TAGS / TV_TAGS），不造数据源 —— */
+
+interface HomePill {
+  id: string;
+  name: string;
+  type: 'movie' | 'tv';
+  tag: string;
+}
+
+const FEATURED_PILLS: HomePill[] = [
+  { id: 'movie:热门', name: '热门电影', type: 'movie', tag: '热门' },
+  { id: 'tv:热门', name: '热门剧集', type: 'tv', tag: '热门' },
+  { id: 'movie:豆瓣高分', name: '豆瓣高分', type: 'movie', tag: '豆瓣高分' },
+  { id: 'movie:动画', name: '动画精选', type: 'movie', tag: '动画' },
+  { id: 'tv:国产剧', name: '国产剧集', type: 'tv', tag: '国产剧' },
+  { id: 'tv:韩剧', name: '韩剧精选', type: 'tv', tag: '韩剧' },
+  { id: 'tv:美剧', name: '美剧精选', type: 'tv', tag: '美剧' },
+];
+
+/** 其余既有标签随后排列，保证原有浏览能力不缩水 */
+const EXTRA_PILLS: HomePill[] = [
+  { id: 'movie:最新', name: '最新电影', type: 'movie', tag: '最新' },
+  { id: 'movie:经典', name: '经典电影', type: 'movie', tag: '经典' },
+  { id: 'movie:冷门佳片', name: '冷门佳片', type: 'movie', tag: '冷门佳片' },
+  { id: 'movie:华语', name: '华语电影', type: 'movie', tag: '华语' },
+  { id: 'movie:欧美', name: '欧美电影', type: 'movie', tag: '欧美' },
+  { id: 'movie:韩国', name: '韩国电影', type: 'movie', tag: '韩国' },
+  { id: 'movie:日本', name: '日本电影', type: 'movie', tag: '日本' },
+  { id: 'tv:英剧', name: '英剧', type: 'tv', tag: '英剧' },
+  { id: 'tv:日剧', name: '日剧', type: 'tv', tag: '日剧' },
+  { id: 'tv:港剧', name: '港剧', type: 'tv', tag: '港剧' },
+  { id: 'tv:日本动画', name: '日本动画', type: 'tv', tag: '日本动画' },
+  { id: 'tv:综艺', name: '综艺', type: 'tv', tag: '综艺' },
+  { id: 'tv:纪录片', name: '纪录片', type: 'tv', tag: '纪录片' },
+];
+
+const ALL_PILLS: HomePill[] = [...FEATURED_PILLS, ...EXTRA_PILLS];
+
 /**
- * 豆瓣推荐：影视切换 + 标签筛选；设置里配置了自定义栏目时改为按栏目切换。
- * 首批 50 条，滚动接近列表末尾时获取下一批真实数据；分类之间隔离缓存。
- * 空页/完全重复页停止；下一页失败时保留现有卡片，用户可以重试。
+ * 豆瓣推荐：分类胶囊切换下方 shelf 内容；设置里配置了自定义栏目时改为按栏目切换。
+ * 具体分类走无限滚动（横滑接近行尾自动续页）；「全部」展示热门电影 + 热门剧集两行。
  */
 function DoubanView({ onPick }: { onPick: (title: string) => void }) {
   const rawCategories = useAppStore((s) => s.doubanCategories);
   // 编辑中的空名称/空标签条目不会进入首页；填完即自动生效
   const categories = useMemo(() => normalizeDoubanCategories(rawCategories), [rawCategories]);
   const custom = categories.length > 0;
-  const first = categories[0];
-  const [activeId, setActiveId] = useState<string | null>(first?.id ?? null);
-  const [type, setType] = useState<'movie' | 'tv'>(first?.type ?? 'movie');
-  const [tag, setTag] = useState(first?.tag ?? '热门');
-  const loadMoreRef = useRef<HTMLDivElement>(null);
+  const [activeCategoryId, setActiveCategoryId] = useState<string | null>(categories[0]?.id ?? null);
+  const [activePillId, setActivePillId] = useState<string>('all');
 
   // 设置里增删/重排栏目后，保证当前选中项仍然有效（失效则回到第一个）
   useEffect(() => {
     if (!custom) {
-      if (activeId !== null) setActiveId(null);
+      if (activeCategoryId !== null) setActiveCategoryId(null);
       return;
     }
-    if (!categories.some((c) => c.id === activeId)) {
-      const next = categories[0];
-      setActiveId(next.id);
-      setType(next.type);
-      setTag(next.tag);
+    if (!categories.some((c) => c.id === activeCategoryId)) {
+      setActiveCategoryId(categories[0].id);
     }
-  }, [custom, categories, activeId]);
+  }, [custom, categories, activeCategoryId]);
+
+  if (custom) {
+    const active: DoubanCategory = categories.find((c) => c.id === activeCategoryId) ?? categories[0];
+    return (
+      <section aria-label="影视推荐">
+        <PillRow>
+          {categories.map((c) => (
+            <PillButton key={c.id} active={c.id === active.id} onClick={() => setActiveCategoryId(c.id)}>
+              {c.name}
+            </PillButton>
+          ))}
+        </PillRow>
+        <DoubanShelfInfinite
+          key={active.id}
+          type={active.type}
+          tag={active.tag}
+          title={active.name}
+          onPick={onPick}
+        />
+      </section>
+    );
+  }
+
+  const activePill = ALL_PILLS.find((p) => p.id === activePillId);
+  return (
+    <section aria-label="影视推荐">
+      <PillRow>
+        <PillButton active={activePillId === 'all'} onClick={() => setActivePillId('all')}>
+          全部
+        </PillButton>
+        {ALL_PILLS.map((p) => (
+          <PillButton key={p.id} active={p.id === activePillId} onClick={() => setActivePillId(p.id)}>
+            {p.name}
+          </PillButton>
+        ))}
+      </PillRow>
+      {activePillId === 'all' || !activePill ? (
+        <>
+          <DoubanShelfPreview type="movie" tag="热门" title="热门电影" onPick={onPick} />
+          <DoubanShelfPreview type="tv" tag="热门" title="热门剧集" onPick={onPick} />
+        </>
+      ) : (
+        <DoubanShelfInfinite
+          key={activePill.id}
+          type={activePill.type}
+          tag={activePill.tag}
+          title={activePill.name}
+          onPick={onPick}
+        />
+      )}
+    </section>
+  );
+}
+
+/** 单个豆瓣分类的无限滚动 shelf：横滑接近行尾时获取下一批真实数据，分类之间隔离缓存 */
+function DoubanShelfInfinite({
+  type,
+  tag,
+  title,
+  onPick,
+}: {
+  type: 'movie' | 'tv';
+  tag: string;
+  title: string;
+  onPick: (title: string) => void;
+}) {
+  const loadMoreRef = useRef<HTMLDivElement>(null);
 
   const query = useInfiniteQuery({
     queryKey: ['douban-scroll', type, tag, RECOMMEND_PAGE_SIZE],
@@ -66,115 +160,133 @@ function DoubanView({ onPick }: { onPick: (title: string) => void }) {
     retry: false,
   });
 
-  const tags = type === 'movie' ? MOVIE_TAGS : TV_TAGS;
   const items = useMemo(() => mergeRecommendationPages(query.data?.pages ?? []), [query.data]);
   const { hasNextPage, isFetching, isFetchNextPageError, fetchNextPage } = query;
 
   useEffect(() => {
     const target = loadMoreRef.current;
     if (!target || !hasNextPage || isFetching || isFetchNextPageError || typeof IntersectionObserver === 'undefined') return;
-    const observer = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) void fetchNextPage({ cancelRefetch: false });
-    }, { rootMargin: '600px 0px' });
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) void fetchNextPage({ cancelRefetch: false });
+      },
+      { rootMargin: '0px 600px 0px 0px' }
+    );
     observer.observe(target);
     return () => observer.disconnect();
-  }, [hasNextPage, isFetching, isFetchNextPageError, fetchNextPage, type, tag]);
+  }, [hasNextPage, isFetching, isFetchNextPageError, fetchNextPage, type, tag, items.length]);
 
-  const switchType = (t: 'movie' | 'tv') => {
-    if (t === type) return;
-    setType(t);
-    setTag('热门');
-  };
-
-  const selectCategory = (c: DoubanCategory) => {
-    if (c.id === activeId) return;
-    setActiveId(c.id);
-    setType(c.type);
-    setTag(c.tag);
-  };
+  if (query.isError && items.length === 0) {
+    return (
+      <div className="text-center text-sm text-faint py-8">
+        <p>推荐内容加载失败</p>
+        <button className="btn-ghost btn-sm mt-2" onClick={() => void query.refetch()}>
+          重试
+        </button>
+      </div>
+    );
+  }
+  if (query.isLoading) {
+    return (
+      <section aria-label={title} className="mb-10 sm:mb-12">
+        <h2 className="text-[22px] sm:text-[28px] font-bold leading-tight text-content mb-3.5">{title}</h2>
+        <ShelfSkeleton />
+      </section>
+    );
+  }
+  if (items.length === 0) {
+    return <p className="text-center text-sm text-faint py-8">该分类暂无推荐内容</p>;
+  }
 
   return (
-    <section aria-label="影视推荐">
-      {!custom && (
-        <div className="flex items-center justify-between mb-3">
-          <div className="flex items-center gap-2">
-            <div className="flex bg-chip rounded-lg p-0.5">
-              <TypeButton active={type === 'movie'} onClick={() => switchType('movie')}>
-                电影
-              </TypeButton>
-              <TypeButton active={type === 'tv'} onClick={() => switchType('tv')}>
-                剧集
-              </TypeButton>
-            </div>
-          </div>
+    <Shelf title={title}>
+      {items.map((item) => (
+        <div key={item.id} className={SHELF_ITEM_CLASS}>
+          <DoubanCard item={item} onClick={() => onPick(item.title)} />
         </div>
-      )}
-
-      {custom ? (
-        <div className="flex flex-wrap gap-1.5 mb-4">
-          {categories.map((c) => (
+      ))}
+      {/* 行尾状态位：续页失败可重试，有下一页给手动入口，都没有则报总数 */}
+      <div className="w-[104px] shrink-0 flex flex-col items-center justify-center gap-2 text-center self-stretch">
+        {query.isFetchingNextPage ? (
+          <p role="status" className="text-xs text-faint">
+            正在加载更多…
+          </p>
+        ) : query.isFetchNextPageError ? (
+          <>
+            <p role="status" className="text-xs text-faint">
+              加载更多失败
+            </p>
             <button
-              key={c.id}
-              className={cn(
-                'px-2.5 py-1 rounded-full text-xs transition-colors',
-                c.id === activeId ? 'bg-accent text-on-accent' : 'bg-chip text-muted hover:text-content hover:bg-hover'
-              )}
-              onClick={() => selectCategory(c)}
+              className="btn-ghost btn-sm"
+              onClick={() => void query.fetchNextPage({ cancelRefetch: false })}
             >
-              {c.name}
+              重试
             </button>
-          ))}
-        </div>
-      ) : (
-        <div className="flex flex-wrap gap-1.5 mb-4">
-          {tags.map((t) => (
-            <button
-              key={t}
-              className={cn(
-                'px-2.5 py-1 rounded-full text-xs transition-colors',
-                t === tag ? 'bg-accent text-on-accent' : 'bg-chip text-muted hover:text-content hover:bg-hover'
-              )}
-              onClick={() => setTag(t)}
-            >
-              {t}
-            </button>
-          ))}
-        </div>
-      )}
+          </>
+        ) : query.hasNextPage ? (
+          <button className="btn-ghost btn-sm" onClick={() => void query.fetchNextPage({ cancelRefetch: false })}>
+            加载更多
+          </button>
+        ) : (
+          <p role="status" className="text-xs text-faint">
+            已显示全部 {items.length} 部
+          </p>
+        )}
+      </div>
+      <div ref={loadMoreRef} className="w-px shrink-0" aria-hidden />
+    </Shelf>
+  );
+}
 
-      {query.isError && items.length === 0 ? (
-        <div className="text-center text-sm text-faint py-8">
-          <p>推荐内容加载失败</p>
-          <button className="btn-ghost btn-sm mt-2" onClick={() => void query.refetch()}>重试</button>
+/** 「全部」视图的预览 shelf：只取第一页（25 条），深入浏览走具体分类胶囊 */
+function DoubanShelfPreview({
+  type,
+  tag,
+  title,
+  onPick,
+}: {
+  type: 'movie' | 'tv';
+  tag: string;
+  title: string;
+  onPick: (title: string) => void;
+}) {
+  const query = useQuery({
+    queryKey: ['douban-preview', type, tag],
+    queryFn: ({ signal }) => api.douban(type, tag, 0, 25, signal),
+    retry: false,
+  });
+  const items: DoubanItem[] = query.data?.items ?? [];
+
+  if (query.isLoading) {
+    return (
+      <section aria-label={title} className="mb-10 sm:mb-12">
+        <h2 className="text-[22px] sm:text-[28px] font-bold leading-tight text-content mb-3.5">{title}</h2>
+        <ShelfSkeleton />
+      </section>
+    );
+  }
+  if (query.isError) {
+    return (
+      <div className="text-sm text-faint py-6">
+        <p>
+          {title}加载失败
+          <button className="btn-ghost btn-sm ml-3" onClick={() => void query.refetch()}>
+            重试
+          </button>
+        </p>
+      </div>
+    );
+  }
+  if (items.length === 0) return null;
+
+  return (
+    <Shelf title={title}>
+      {items.map((item) => (
+        <div key={item.id} className={SHELF_ITEM_CLASS}>
+          <DoubanCard item={item} onClick={() => onPick(item.title)} />
         </div>
-      ) : query.isLoading ? (
-        <GridSkeleton />
-      ) : items.length === 0 ? (
-        <p className="text-center text-sm text-faint py-8">该分类暂无推荐内容</p>
-      ) : (
-        <div data-recommendation-grid className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-2.5">
-          {items.map((item) => (
-            <DoubanCard key={item.id} item={item} onClick={() => onPick(item.title)} />
-          ))}
-        </div>
-      )}
-      {items.length > 0 && (
-        <div ref={loadMoreRef} data-recommendation-more className="text-center text-sm text-muted py-6">
-          {query.isFetchingNextPage ? (
-            <p role="status">正在加载更多推荐...</p>
-          ) : query.isFetchNextPageError ? (
-            <div role="status">
-              <p>加载更多失败，已加载内容仍可浏览</p>
-              <button className="btn-ghost btn-sm mt-2" onClick={() => void query.fetchNextPage({ cancelRefetch: false })}>重试加载更多</button>
-            </div>
-          ) : query.hasNextPage ? (
-            <button className="btn-ghost btn-sm" onClick={() => void query.fetchNextPage({ cancelRefetch: false })}>加载更多</button>
-          ) : (
-            <p role="status">已显示全部 {items.length} 部推荐</p>
-          )}
-        </div>
-      )}
-    </section>
+      ))}
+    </Shelf>
   );
 }
 
@@ -189,40 +301,43 @@ function BangumiView({ onPick }: { onPick: (title: string) => void }) {
 
   let items: DoubanItem[] = [];
   if (query.data) {
-    items = weekday === 'all'
-      ? query.data.days.flatMap((d) => d.items)
-      : (query.data.days.find((d) => d.weekday === weekday)?.items ?? []);
+    items =
+      weekday === 'all'
+        ? query.data.days.flatMap((d) => d.items)
+        : (query.data.days.find((d) => d.weekday === weekday)?.items ?? []);
   }
 
   return (
     <section aria-label="新番放送推荐">
-      <div className="flex flex-wrap gap-1.5 mb-4">
-        <ChipButton active={weekday === 'all'} onClick={() => setWeekday('all')}>
+      <PillRow>
+        <PillButton active={weekday === 'all'} onClick={() => setWeekday('all')}>
           全部
-        </ChipButton>
+        </PillButton>
         {WEEKDAYS.map((name, i) => (
-          <ChipButton key={name} active={weekday === i + 1} onClick={() => setWeekday(i + 1)}>
+          <PillButton key={name} active={weekday === i + 1} onClick={() => setWeekday(i + 1)}>
             {name}
-          </ChipButton>
+          </PillButton>
         ))}
-      </div>
+      </PillRow>
 
       {query.isError ? (
         <p className="text-center text-sm text-faint py-8">推荐内容加载失败，可稍后重试或在设置中关闭</p>
       ) : query.isLoading ? (
-        <GridSkeleton />
+        <ShelfSkeleton />
       ) : (
-        <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-2.5">
+        <Shelf title="新番放送">
           {items.map((item) => (
-            <DoubanCard key={item.id} item={item} onClick={() => onPick(item.title)} />
+            <div key={item.id} className={SHELF_ITEM_CLASS}>
+              <DoubanCard item={item} onClick={() => onPick(item.title)} />
+            </div>
           ))}
-        </div>
+        </Shelf>
       )}
     </section>
   );
 }
 
-const HOT_LISTS = [
+export const HOT_LISTS = [
   { id: 'douban_movie_weekly', label: '电影周榜' },
   { id: 'douban_tv_chinese', label: '国产剧周榜' },
   { id: 'douban_tv_global', label: '海外剧周榜' },
@@ -231,7 +346,7 @@ const HOT_LISTS = [
   { id: 'baidu_teleplay', label: '百度热播剧' },
 ];
 
-/** 影视热榜（60s API）：豆瓣五个周榜 + 百度热播剧，chips 切换 */
+/** 影视热榜（60s API）：豆瓣五个周榜 + 百度热播剧，chips 切换；卡片带名次 */
 function HotListView({ onPick }: { onPick: (title: string) => void }) {
   const [listId, setListId] = useState(HOT_LISTS[0].id);
 
@@ -241,63 +356,57 @@ function HotListView({ onPick }: { onPick: (title: string) => void }) {
   });
 
   const items = query.data?.items ?? [];
+  const activeLabel = HOT_LISTS.find((l) => l.id === listId)?.label ?? '';
 
   return (
     <section aria-label="影视榜单推荐">
-      <div className="flex flex-wrap gap-1.5 mb-4">
+      <PillRow>
         {HOT_LISTS.map((l) => (
-          <ChipButton key={l.id} active={listId === l.id} onClick={() => setListId(l.id)}>
+          <PillButton key={l.id} active={listId === l.id} onClick={() => setListId(l.id)}>
             {l.label}
-          </ChipButton>
+          </PillButton>
         ))}
-      </div>
+      </PillRow>
 
       {query.isError ? (
         <p className="text-center text-sm text-faint py-8">推荐内容加载失败，可稍后重试或在设置中关闭</p>
       ) : query.isLoading ? (
-        <GridSkeleton />
+        <ShelfSkeleton />
       ) : (
-        <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-2.5">
-          {items.map((item) => (
-            <DoubanCard key={item.id} item={item} onClick={() => onPick(item.title)} />
+        <Shelf title={activeLabel}>
+          {items.map((item, i) => (
+            <div key={item.id} className={SHELF_ITEM_CLASS}>
+              <DoubanCard item={item} rank={i + 1} onClick={() => onPick(item.title)} />
+            </div>
           ))}
-        </div>
+        </Shelf>
       )}
     </section>
   );
 }
 
-function GridSkeleton() {
-  return (
-    <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-2.5">
-      {Array.from({ length: 16 }).map((_, i) => (
-        <div key={i}>
-          <div className="aspect-[2/3] rounded-lg bg-chip animate-pulse" />
-          <div className="h-3 mt-2 rounded bg-chip animate-pulse" />
-        </div>
-      ))}
-    </div>
-  );
+/** 分类胶囊行：单行横滑，选中白底黑字（深色）/深底白字（浅色），未选中深灰半透明 + 细边 */
+function PillRow({ children }: { children: React.ReactNode }) {
+  return <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1 mb-5">{children}</div>;
 }
 
-function ChipButton({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
+function PillButton({
+  active,
+  onClick,
+  children,
+}: {
+  active: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
   return (
     <button
       className={cn(
-        'px-2.5 py-1 rounded-full text-xs transition-colors',
-        active ? 'bg-accent text-on-accent' : 'bg-chip text-muted hover:text-content hover:bg-hover'
+        'px-3.5 py-1.5 rounded-full text-[13px] whitespace-nowrap border transition-colors shrink-0',
+        active
+          ? 'bg-content text-page border-transparent font-semibold'
+          : 'bg-white/5 text-muted border-line hover:text-content hover:border-white/25'
       )}
-      onClick={onClick}
-    >
-      {children}
-    </button>
-  );
-}
-
-function TypeButton({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
-  return (
-    <button
-      className={cn('px-3.5 py-1.5 rounded-md text-sm transition-colors', active ? 'bg-accent text-on-accent' : 'text-muted hover:text-content')}
       onClick={onClick}
       aria-pressed={active}
     >

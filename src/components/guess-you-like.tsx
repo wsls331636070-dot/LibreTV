@@ -9,6 +9,7 @@ import { pickRecommendTags } from '@/lib/recommend';
 import { resolveSource, useAppStore } from '@/lib/store';
 import { normalizeTitleForMatch } from '@/lib/title-match';
 import { DoubanCard } from './video-card';
+import { Shelf, SHELF_ITEM_CLASS } from './shelf';
 
 /**
  * 首页「猜你喜欢」：只用用户自己的真实信号——
@@ -82,16 +83,12 @@ export function GuessYouLike({ onPick }: { onPick: (title: string) => void }) {
   if (!doubanEnabled || !primary || items.length === 0) return null;
 
   return (
-    <section aria-label="猜你喜欢" className="mb-8">
-      <div className="flex items-baseline gap-2 mb-3">
-        <h2 className="text-base font-semibold text-content">猜你喜欢</h2>
-        <span className="text-xs text-faint">根据你收藏与观看的「{primary.tag}」推荐</span>
-      </div>
-      <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-2.5">
-        {items.map((item) => (
-          <DoubanCard key={item.id} item={item} onClick={() => onPick(item.title)} />
-        ))}
-      </div>
-    </section>
+    <Shelf title="猜你喜欢" subtitle={`根据你收藏与观看的「${primary.tag}」推荐`}>
+      {items.map((item) => (
+        <div key={item.id} className={SHELF_ITEM_CLASS}>
+          <DoubanCard item={item} onClick={() => onPick(item.title)} />
+        </div>
+      ))}
+    </Shelf>
   );
 }

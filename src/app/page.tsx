@@ -4,6 +4,7 @@ import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { Header } from '@/components/header';
+import { Hero } from '@/components/hero';
 import { RecommendSection } from '@/components/douban-section';
 import { GuessYouLike } from '@/components/guess-you-like';
 import { DetailModal } from '@/components/detail-modal';
@@ -168,27 +169,20 @@ function HomeContent() {
     <div className="min-h-screen flex flex-col">
       <Header />
 
-      <main className="relative flex-1 max-w-6xl w-full mx-auto px-4 py-6 page-enter">
-        {/* 首屏氛围渐变 */}
-        {!urlQuery && (
-          <div
-            aria-hidden
-            className="pointer-events-none absolute inset-x-0 top-0 h-[420px] -z-10"
-            style={{
-              background:
-                'radial-gradient(60% 60% at 50% 0%, rgba(35,173,229,0.10) 0%, rgba(35,173,229,0.03) 45%, transparent 75%)',
-            }}
-          />
-        )}
+      {/* Hero 轮播（无搜索时）：全宽铺满，向上钻进透明顶栏之下 */}
+      {!urlQuery && (
+        <Hero
+          onPick={(title) => {
+            setInput(title);
+            runSearch(title);
+          }}
+        />
+      )}
 
+      <main className="relative flex-1 max-w-[1680px] w-full mx-auto px-4 sm:px-6 lg:px-10 py-6 page-enter">
         {/* 搜索区 */}
-        <section className={cn('flex flex-col items-center', urlQuery ? 'mb-6' : 'mt-8 mb-8')}>
-          {!urlQuery && (
-            <header className="text-center mb-6">
-              <h1 className="text-4xl sm:text-5xl font-bold brand-gradient">LibreTV</h1>
-            </header>
-          )}
-          {urlQuery && <h1 className="sr-only">LibreTV 视频搜索</h1>}
+        <section className={cn('flex flex-col items-center', urlQuery ? 'mb-6' : 'mt-2 mb-10')}>
+          <h1 className="sr-only">LibreTV 视频搜索</h1>
           {/* 定位容器比胶囊宽一圈：浮层按它的宽度对齐，接缝处不会与胶囊边框错位 1px */}
           <div ref={searchHistory.containerRef} className="relative w-full max-w-2xl">
             <form
@@ -272,6 +266,7 @@ function HomeContent() {
               <SearchHistoryDropdown
                 id="home-search-history"
                 matches={searchHistory.matches}
+                hotSearches={searchHistory.hotSearches}
                 activeIndex={searchHistory.activeIndex}
                 onPick={pickHistory}
                 onRemove={searchHistory.remove}
@@ -331,7 +326,7 @@ function HomeContent() {
               <NoSourceGuide hasSources={customAPIs.length > 0 || envSources.length > 0} />
             ) : list.length > 0 ? (
               <>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 items-start">
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-x-3 gap-y-6 sm:gap-x-4 items-start">
                   {visibleGroups.map((group) => (
                     <AggregatedCard
                       key={group.key}
@@ -393,15 +388,14 @@ function HomeContent() {
 
 function ResultsSkeleton() {
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-      {Array.from({ length: 6 }).map((_, i) => (
-        // 结构对齐真实结果卡（左侧缩略图 + 右侧文字块），避免占位与真实卡片形状不符
-        <div key={i} className="card flex h-28 overflow-hidden">
-          <div className="w-[105px] sm:w-[120px] shrink-0 bg-chip animate-pulse" />
-          <div className="flex-1 p-2.5 space-y-2">
+    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-x-3 gap-y-6 sm:gap-x-4">
+      {Array.from({ length: 12 }).map((_, i) => (
+        // 结构对齐真实结果卡（竖海报 + 下方文字块），避免占位与真实卡片形状不符
+        <div key={i}>
+          <div className="aspect-[2/3] rounded-[14px] bg-chip animate-pulse" />
+          <div className="pt-2.5 space-y-2">
             <div className="h-4 w-3/4 rounded bg-chip animate-pulse" />
             <div className="h-3 w-1/2 rounded bg-chip animate-pulse" />
-            <div className="h-3 w-full rounded bg-chip animate-pulse" />
           </div>
         </div>
       ))}

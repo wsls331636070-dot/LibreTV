@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import './globals.css';
 import { Providers } from '@/components/providers';
+import { Splash } from '@/components/splash';
 
 export const metadata: Metadata = {
   title: {
@@ -31,7 +32,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: '#0b101a',
+  themeColor: '#090909',
   width: 'device-width',
   initialScale: 1,
   // viewport-fit=cover：页面铺满刘海/灵动岛区域，安全区由各组件的 safe-area 内边距处理
@@ -49,8 +50,26 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               "(function(){try{var t=localStorage.getItem('libretv-theme')||'dark';var d=t==='dark'||(t==='system'&&window.matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.classList.toggle('dark',d);}catch(e){}})()",
           }}
         />
+        {/* 启动页会话标记：本会话已展示过时给 html 加类，CSS 直接隐藏，避免重复闪现 */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html:
+              "try{if(sessionStorage.getItem('libretv-splash-shown')==='1')document.documentElement.classList.add('splash-seen');}catch(e){}",
+          }}
+        />
+        {/* 启动页兜底：JS 异常导致 React 未接管时，4 秒后强制撤下 splash，绝不困住用户 */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html:
+              "setTimeout(function(){var s=document.getElementById('app-splash');if(s){s.style.opacity='0';s.style.pointerEvents='none';setTimeout(function(){s.style.display='none';},600);}},4000);",
+          }}
+        />
+        <noscript>
+          <style>{'#app-splash{display:none !important}'}</style>
+        </noscript>
       </head>
       <body>
+        <Splash />
         <Providers>{children}</Providers>
       </body>
     </html>

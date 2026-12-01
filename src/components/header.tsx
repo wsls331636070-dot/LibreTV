@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { ThemeToggle } from './theme';
 import { SourceManagerDrawer } from './source-manager';
@@ -25,6 +25,16 @@ export function Header({ showSearch = false }: { showSearch?: boolean }) {
   // 与首页搜索框共用同一套「最近搜索」下拉逻辑
   const searchHistory = useSearchHistory(query);
 
+  // 首页 Hero 之上时顶栏透明（叠在剧照上），滚动后转近黑实色；其他页恒实色
+  const [scrolled, setScrolled] = useState(false);
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 16);
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+  const overlay = pathname === '/' && !scrolled;
+
   const closeMenu = () => setMenuOpen(false);
 
   const submitSearch = (text: string) => {
@@ -44,11 +54,24 @@ export function Header({ showSearch = false }: { showSearch?: boolean }) {
 
   return (
     <>
-      <header className="sticky top-0 z-40 glass-bar border-b border-line/60 pt-[env(safe-area-inset-top)]">
-        <div className="max-w-6xl mx-auto px-4 h-14 flex items-center gap-2 sm:gap-3">
-          <Link href="/" aria-label="LibreTV 首页" className="flex items-center shrink-0">
+      <header
+        className={cn(
+          'sticky top-0 z-40 pt-[env(safe-area-inset-top)] transition-colors duration-300',
+          overlay ? 'bg-transparent border-b border-transparent' : 'glass-bar border-b border-line/60'
+        )}
+      >
+        <div className="max-w-[1680px] mx-auto px-4 sm:px-6 lg:px-10 h-[60px] flex items-center gap-2 sm:gap-3">
+          <Link href="/" aria-label="LibreTV 首页" className="flex items-center gap-2.5 shrink-0">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/icons/icon-512.png" alt="LibreTV" className="w-7 h-7 rounded-lg" />
+            <img src="/icons/icon-512.png" alt="LibreTV" className="w-8 h-8 rounded-[9px]" />
+            <span
+              className={cn(
+                'text-[19px] font-extrabold tracking-tight leading-none',
+                overlay ? 'text-white' : 'text-content'
+              )}
+            >
+              Libre<span className="text-accent">TV</span>
+            </span>
           </Link>
 
           {showSearch && (
@@ -91,6 +114,7 @@ export function Header({ showSearch = false }: { showSearch?: boolean }) {
                   <SearchHistoryDropdown
                     id="header-search-history"
                     matches={searchHistory.matches}
+                    hotSearches={searchHistory.hotSearches}
                     activeIndex={searchHistory.activeIndex}
                     onPick={pickHistory}
                     onRemove={searchHistory.remove}
@@ -105,33 +129,42 @@ export function Header({ showSearch = false }: { showSearch?: boolean }) {
           <div className="flex-1 sm:hidden" />
 
           {/* 桌面 / 平板：完整导航 */}
-          <nav className="hidden sm:flex items-center gap-1 ml-auto">
-            <HeaderLink href="/live" active={pathname === '/live'}>
+          <nav className="hidden sm:flex items-center gap-1 ml-2">
+            <HeaderLink href="/" active={pathname === '/'} overlay={overlay}>
+              首页
+            </HeaderLink>
+            <HeaderLink href="/live" active={pathname === '/live'} overlay={overlay}>
               直播
             </HeaderLink>
-            <HeaderLink href="/about" active={pathname === '/about'}>
+            <HeaderLink href="/charts" active={pathname === '/charts'} overlay={overlay}>
+              榜单
+            </HeaderLink>
+            <HeaderLink href="/about" active={pathname === '/about'} overlay={overlay}>
               关于
             </HeaderLink>
+          </nav>
+          <div className="hidden sm:flex items-center gap-1 ml-auto">
             <ThemeToggle />
-            <IconButton label="我的收藏" onClick={() => setFavoritesOpen(true)}>
+            <IconButton label="我的收藏" overlay={overlay} onClick={() => setFavoritesOpen(true)}>
               <Icon name="heart" />
             </IconButton>
-            <IconButton label="观看历史" onClick={() => setHistoryOpen(true)}>
+            <IconButton label="观看历史" overlay={overlay} onClick={() => setHistoryOpen(true)}>
               <Icon name="clock" />
             </IconButton>
-            <IconButton label="下载管理" onClick={requestShowDownloadManager}>
+            <IconButton label="下载管理" overlay={overlay} onClick={requestShowDownloadManager}>
               <Icon name="download" />
             </IconButton>
-            <IconButton label="设置" onClick={() => setSettingsOpen(true)}>
+            <IconButton label="设置" overlay={overlay} onClick={() => setSettingsOpen(true)}>
               <Icon name="gear" />
             </IconButton>
-          </nav>
+          </div>
 
           {/* 手机：设置直接露出（最常用），其余收进汉堡菜单 */}
-          <div className="sm:hidden flex items-center gap-1 shrink-0">
+          <div className="sm:hidden flex items-center gap-1 shrink-0 ml-auto">
             {/* 与菜单项一致：打开抽屉前先收起菜单，否则关掉设置后汉堡菜单还摊在那儿 */}
             <IconButton
               label="设置"
+              overlay={overlay}
               onClick={() => {
                 closeMenu();
                 setSettingsOpen(true);
@@ -142,6 +175,7 @@ export function Header({ showSearch = false }: { showSearch?: boolean }) {
             <IconButton
               label={menuOpen ? '关闭菜单' : '打开菜单'}
               expanded={menuOpen}
+              overlay={overlay}
               onClick={() => setMenuOpen((v) => !v)}
             >
               <Icon name={menuOpen ? 'close' : 'menu'} />
@@ -157,8 +191,14 @@ export function Header({ showSearch = false }: { showSearch?: boolean }) {
           >
             {/* 直播页顶栏有搜索框（<sm 隐藏）：这里补一个入口，进了直播页再搜频道 */}
             <div className="grid grid-cols-2 gap-1.5">
+              <MenuRow href="/" active={pathname === '/'} icon="home" onNavigate={closeMenu}>
+                首页
+              </MenuRow>
               <MenuRow href="/live" active={pathname === '/live'} icon="bolt" onNavigate={closeMenu}>
                 直播
+              </MenuRow>
+              <MenuRow href="/charts" active={pathname === '/charts'} icon="chart" onNavigate={closeMenu}>
+                榜单
               </MenuRow>
               <MenuRow href="/about" active={pathname === '/about'} icon="alert" onNavigate={closeMenu}>
                 关于
@@ -206,16 +246,43 @@ export function Header({ showSearch = false }: { showSearch?: boolean }) {
   );
 }
 
-function HeaderLink({ href, active, children }: { href: string; active: boolean; children: React.ReactNode }) {
+function HeaderLink({
+  href,
+  active,
+  overlay,
+  children,
+}: {
+  href: string;
+  active: boolean;
+  /** Hero 之上的透明态：文字走白色系（压在剧照上） */
+  overlay?: boolean;
+  children: React.ReactNode;
+}) {
   return (
     <Link
       href={href}
+      aria-current={active ? 'page' : undefined}
       className={cn(
-        'px-2.5 py-1.5 rounded-md text-sm transition-colors',
-        active ? 'text-content bg-hover' : 'text-muted hover:text-content'
+        'relative px-3 py-2 text-[15px] transition-colors',
+        overlay
+          ? active
+            ? 'text-white font-semibold'
+            : 'text-white/70 hover:text-white'
+          : active
+            ? 'text-content font-semibold'
+            : 'text-muted hover:text-content'
       )}
     >
       {children}
+      {/* 当前项：白下划线（透明态下同样为白） */}
+      <span
+        aria-hidden
+        className={cn(
+          'absolute inset-x-3 -bottom-[13px] h-[2px] rounded-full bg-white transition-opacity',
+          active ? 'opacity-100' : 'opacity-0',
+          !overlay && 'bg-content'
+        )}
+      />
     </Link>
   );
 }
@@ -224,17 +291,23 @@ function IconButton({
   label,
   onClick,
   expanded,
+  overlay,
   children,
 }: {
   label: string;
   onClick: () => void;
   /** 展开态按钮（汉堡菜单）需要 aria-expanded 告知辅助技术 */
   expanded?: boolean;
+  /** Hero 之上的透明态：图标走白色系 */
+  overlay?: boolean;
   children: React.ReactNode;
 }) {
   return (
     <button
-      className="p-2 min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-md text-muted hover:text-content hover:bg-hover transition-colors"
+      className={cn(
+        'p-2 min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-full transition-colors',
+        overlay ? 'text-white/85 hover:text-white hover:bg-white/10' : 'text-muted hover:text-content hover:bg-hover'
+      )}
       title={label}
       aria-label={label}
       aria-expanded={expanded}

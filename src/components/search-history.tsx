@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { addSearchHistory, clearSearchHistory, db, removeSearchHistory, restoreSearchHistory } from '@/lib/db';
+import { api } from '@/lib/client-api';
 import { cn } from '@/lib/utils';
 import { useToast } from './toast';
 import { Icon } from './icon';
@@ -32,8 +33,44 @@ export function useSearchHistory(input: string) {
     return keyword ? all.filter((h) => h.text.toLowerCase().includes(keyword)) : all;
   }, [history.data, input]);
 
+  // 热门搜索：取电影/国产剧周榜前列片名去重（真实榜单数据，拿不到就整行隐藏，不放假词）。
+  // 只在下拉展开时才发请求，避免每个挂载搜索框的页面都白拉两份榜单。
+  const hotQuery = useQuery({
+    queryKey: ['hot-search-titles'],
+    queryFn: async ({ signal }) => {
+      const [movie, tv] = await Promise.allSettled([
+        api.hotList('douban_movie_weekly', signal),
+        api.hotList('douban_tv_chinese', signal),
+      ]);
+      const titles: string[] = [];
+      const seen = new Set<string>();
+      for (const r of [movie, tv]) {
+        if (r.status !== 'fulfilled') continue;
+        for (const item of r.value.items) {
+          const t = (item.title ?? '').trim();
+          if (t && !seen.has(t)) {
+            seen.add(t);
+            titles.push(t);
+          }
+        }
+      }
+      return titles.slice(0, 10);
+    },
+    enabled: open,
+    staleTime: 10 * 60 * 1000,
+    retry: false,
+  });
+  // 输入框有内容时不展示热门（那时用户在找自己的历史），只在空输入时作为引导
+  const hotSearches = useMemo(
+    () => (input.trim() ? [] : (hotQuery.data ?? [])),
+    [input, hotQuery.data]
+  );
+
   // 唯一命中项与输入内容完全一致时不展开：否则会盖住用户刚敲进去的内容
-  const visible = open && matches.length > 0 && !(matches.length === 1 && matches[0].text === input.trim());
+  const visible =
+    open &&
+    (matches.length > 0 || hotSearches.length > 0) &&
+    !(matches.length === 1 && matches[0].text === input.trim());
 
   // 点按下拉之外的任意位置收起
   useEffect(() => {
@@ -106,6 +143,7 @@ export function useSearchHistory(input: string) {
   return {
     visible,
     matches,
+    hotSearches,
     activeIndex,
     containerRef,
     close,
@@ -130,6 +168,7 @@ export function useSearchHistory(input: string) {
 export function SearchHistoryDropdown({
   id,
   matches,
+  hotSearches = [],
   activeIndex,
   onPick,
   onRemove,
@@ -138,6 +177,8 @@ export function SearchHistoryDropdown({
   /** 同时作为 listbox 的 id 前缀：外部输入框用 aria-controls 指向它 */
   id: string;
   matches: { text: string }[];
+  /** 热门搜索词（周榜片名，真实数据）；为空时整段不渲染 */
+  hotSearches?: string[];
   activeIndex: number;
   onPick: (text: string) => void;
   onRemove: (text: string) => void;
@@ -150,51 +191,75 @@ export function SearchHistoryDropdown({
         'rounded-b-xl border-x border-b border-accent bg-surface-raised shadow-2xl animate-fade-in'
       )}
     >
-      <div className="flex items-center justify-between pl-4 pr-2 py-2 border-b border-line">
-        <span className="flex items-center gap-1.5 text-xs text-faint">
-          <Icon name="clock" className="w-3.5 h-3.5" />
-          最近搜索
-        </span>
-        <button
-          type="button"
-          className="px-2 py-1 rounded-md text-xs text-faint hover:text-danger hover:bg-hover transition-colors"
-          onClick={onClearAll}
-        >
-          清空
-        </button>
-      </div>
-      <ul
-        id={id}
-        role="listbox"
-        aria-label="最近搜索"
-        className="max-h-[min(70vh,400px)] overflow-y-auto scrollbar-thin py-1"
-      >
-        {matches.map((h, i) => (
-          <li
-            key={h.text}
-            id={`${id}-${i}`}
-            role="option"
-            aria-selected={i === activeIndex}
-            className={cn('flex items-center hover:bg-hover', i === activeIndex && 'bg-hover')}
+      {matches.length > 0 && (
+        <>
+          <div className="flex items-center justify-between pl-4 pr-2 py-2 border-b border-line">
+            <span className="flex items-center gap-1.5 text-xs text-faint">
+              <Icon name="clock" className="w-3.5 h-3.5" />
+              最近搜索
+            </span>
+            <button
+              type="button"
+              className="px-2 py-1 rounded-md text-xs text-faint hover:text-danger hover:bg-hover transition-colors"
+              onClick={onClearAll}
+            >
+              清空
+            </button>
+          </div>
+          <ul
+            id={id}
+            role="listbox"
+            aria-label="最近搜索"
+            className="max-h-[min(70vh,400px)] overflow-y-auto scrollbar-thin py-1"
           >
-            <button
-              type="button"
-              className="flex-1 min-w-0 pl-4 pr-2 py-2.5 text-left text-sm text-content truncate"
-              onClick={() => onPick(h.text)}
-            >
-              {h.text}
-            </button>
-            <button
-              type="button"
-              className="shrink-0 p-1.5 mr-2 rounded-md text-faint hover:text-danger hover:bg-chip transition-colors"
-              aria-label={`删除搜索记录 ${h.text}`}
-              onClick={() => onRemove(h.text)}
-            >
-              <Icon name="close" className="w-3.5 h-3.5" />
-            </button>
-          </li>
-        ))}
-      </ul>
+            {matches.map((h, i) => (
+              <li
+                key={h.text}
+                id={`${id}-${i}`}
+                role="option"
+                aria-selected={i === activeIndex}
+                className={cn('flex items-center hover:bg-hover', i === activeIndex && 'bg-hover')}
+              >
+                <button
+                  type="button"
+                  className="flex-1 min-w-0 pl-4 pr-2 py-2.5 text-left text-sm text-content truncate"
+                  onClick={() => onPick(h.text)}
+                >
+                  {h.text}
+                </button>
+                <button
+                  type="button"
+                  className="shrink-0 p-1.5 mr-2 rounded-md text-faint hover:text-danger hover:bg-chip transition-colors"
+                  aria-label={`删除搜索记录 ${h.text}`}
+                  onClick={() => onRemove(h.text)}
+                >
+                  <Icon name="close" className="w-3.5 h-3.5" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {hotSearches.length > 0 && (
+        <div className={cn('px-4 py-3', matches.length > 0 && 'border-t border-line')}>
+          <span className="flex items-center gap-1.5 text-xs text-faint mb-2">
+            <Icon name="bolt" className="w-3.5 h-3.5" />
+            热门搜索
+          </span>
+          <div className="flex flex-wrap gap-1.5">
+            {hotSearches.map((t) => (
+              <button
+                key={t}
+                type="button"
+                className="px-2.5 py-1 rounded-full text-xs bg-chip text-muted border border-line hover:text-content hover:border-white/25 transition-colors"
+                onClick={() => onPick(t)}
+              >
+                {t}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -17,52 +17,51 @@
   --c-content: 26 26 26;           /* #1a1a1a */
   --c-muted: 95 99 104;            /* #5f6368 */
   --c-faint: 107 114 128;          /* #6b7280（原 #8a8f98 对白底仅 3.2:1，加深后达到 AA 4.5:1） */
-  --c-accent: 37 99 235;           /* blue-600 */
-  --c-accent-hover: 29 78 216;     /* blue-700 */
+  --c-accent: 213 7 17;            /* 品牌红 #d50711（亮底上压深一档保对比度） */
+  --c-accent-hover: 178 6 14;      /* #b2060e */
   --c-on-accent: 255 255 255;      /* accent 实心底上的文字色 */
   /* 语义状态色（亮色主题取偏深值，保证浅底上的对比度） */
   --c-danger: 220 38 38;           /* red-600 */
   --c-danger-hover: 185 28 28;     /* red-700 */
   --c-success: 22 163 74;          /* green-600 */
   --c-warning: 217 119 6;          /* amber-600 */
-  --c-info: 37 99 235;             /* blue-600 */
-  --c-rating: 245 158 11;          /* amber-500 */
+  --c-info: 75 85 99;              /* gray-600（去蓝化：信息色改中性灰） */
+  --c-rating: 217 164 32;          /* 琥珀金（亮底压深保对比度） */
   /* 实心状态底色（配白字）：比「文字用」色更深一档，保证白字对比度 ≥ 4.5:1 */
   --c-danger-solid: 185 28 28;     /* red-700 */
   --c-success-solid: 21 128 61;    /* green-700 */
   --c-warning-solid: 180 83 9;     /* amber-700 */
-  --c-info-solid: 29 78 216;       /* blue-700 */
+  --c-info-solid: 55 65 81;        /* gray-700 */
   color-scheme: light;
 }
 
 .dark {
-  /* 旧版 LibreTV（backup-2025）赛博影视主题（整体调深一档）：深蓝黑底 + 霓虹蓝/粉点缀 */
-  --c-page: 11 16 26;              /* #0b101a 深蓝黑页面底色 */
-  --c-surface: 20 28 41;           /* #141c29 弹窗/抽屉底色 */
-  --c-surface-raised: 20 28 41;
-  --c-card: 13 20 31;              /* #0d141f 卡片底色 */
-  --c-chip: 22 32 46;              /* #16202e 卡片/输入框底色 */
-  --c-hover: 29 42 61;             /* #1d2a3d 悬停态（chip 提亮） */
-  --c-line: 34 48 69;              /* #223045 边框（近似旧版 rgba(0,204,255,.15) 观感） */
-  --c-content: 230 242 255;        /* #e6f2ff 蓝白主文本（--text-color） */
-  --c-muted: 133 153 178;          /* #8599b2 次级文本（--text-muted） */
-  --c-faint: 122 140 166;          /* #7a8ca6 三级文本（原 #6b7f99 在抽屉底色 #141c29 上仅 4.17:1，12px 小字不达标；提亮后 4.99:1） */
-  --c-accent: 0 184 230;           /* #00b8e6 霓虹蓝主色（--primary-color 调深一档） */
-  --c-accent-hover: 51 214 255;    /* #33d6ff 霓虹蓝浅变体（--primary-light） */
-  /* 霓虹蓝底亮度过高（对白字仅 2.35:1），暗色下实心底改用深色文字 */
-  --c-on-accent: 8 19 31;
-  /* 语义状态色（暗色主题取中等明度值，保证深蓝黑底上的对比度） */
-  --c-danger: 239 68 68;           /* red-500 */
-  --c-danger-hover: 248 113 113;   /* red-400 */
+  /* 影院黑主题：近纯黑底 + 深灰面板 + 白字，品牌红点缀、琥珀金评分 */
+  --c-page: 9 9 9;                 /* #090909 页面底色 */
+  --c-surface: 28 28 28;           /* #1c1c1c 弹窗/抽屉底色 */
+  --c-surface-raised: 31 31 31;    /* #1f1f1f 浮起一档 */
+  --c-card: 23 23 23;              /* #171717 卡片底色 */
+  --c-chip: 28 28 28;              /* #1c1c1c 输入框/胶囊底色 */
+  --c-hover: 38 38 38;             /* #262626 悬停态（chip 提亮） */
+  --c-line: 41 41 41;              /* ≈ 白 12% 叠 #090909 的观感（描边） */
+  --c-content: 245 245 245;        /* #f5f5f5 主文本 */
+  --c-muted: 189 189 189;          /* #bdbdbd 次级文本 */
+  --c-faint: 140 140 140;          /* #8c8c8c 三级文本（在 #1c1c1c 上约 5.9:1，小字可读） */
+  --c-accent: 229 9 20;            /* #e50914 品牌红 */
+  --c-accent-hover: 246 18 29;     /* #f6121d 品牌红亮变体 */
+  --c-on-accent: 255 255 255;      /* 红底配白字（约 4.6:1） */
+  /* 语义状态色（暗色主题取中等明度值，保证近黑底上的对比度） */
+  --c-danger: 248 113 113;         /* red-400 */
+  --c-danger-hover: 252 165 165;   /* red-300 */
   --c-success: 34 197 94;          /* green-500 */
-  --c-warning: 245 158 11;         /* amber-500 */
-  --c-info: 59 130 246;            /* blue-500 */
-  --c-rating: 251 191 36;          /* amber-400 */
-  /* 实心状态底色（配白字）：与亮色一致取深档，避免琥珀/绿色底白字对比度不足 */
+  --c-warning: 245 196 81;         /* #f5c451 琥珀金 */
+  --c-info: 189 189 189;           /* 中性灰（去蓝化） */
+  --c-rating: 245 196 81;          /* #f5c451 评分专用琥珀金 */
+  /* 实心状态底色（配白字）：取深档保证白字对比度 */
   --c-danger-solid: 185 28 28;     /* red-700 */
   --c-success-solid: 21 128 61;    /* green-700 */
   --c-warning-solid: 180 83 9;     /* amber-700 */
-  --c-info-solid: 29 78 216;       /* blue-700 */
+  --c-info-solid: 55 65 81;        /* gray-700 */
   color-scheme: dark;
 }
 
@@ -71,14 +70,9 @@ body {
   @apply bg-page text-content antialiased;
 }
 
-/* 暗色主题：模拟旧版 .page-bg 的深蓝黑纵向渐变 */
-.dark body {
-  background: linear-gradient(180deg, rgb(11 16 26), rgb(20 28 41)) fixed;
-}
-
 body {
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC',
-    'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI',
+    Roboto, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
 }
 
 @layer components {
@@ -121,32 +115,23 @@ body {
 }
 
 /*
- * 液态玻璃（iOS 27 Liquid Glass 质感）：半透明底 + 背景模糊 + 细描边 + 顶部内高光。
- * 用在浮层（顶栏、抽屉、弹窗、播放器设置面板）上；内容底色仍是原来的深色影音底，
- * 玻璃只负责「漂浮层」的材质，不改变整体配色。
+ * 浮层材质（抽屉、弹窗、播放器设置面板）：实色深灰 + 白 12% 细描边 + 大号柔和阴影。
+ * 不再用半透明毛玻璃——影院黑主题里浮层靠「实色 + 描边 + 阴影」与内容层拉开层次。
  */
 @layer components {
   .glass {
-    background: rgb(var(--c-surface) / 0.78);
-    -webkit-backdrop-filter: blur(18px) saturate(1.5);
-    backdrop-filter: blur(18px) saturate(1.5);
-    border-color: rgb(255 255 255 / 0.14);
-    box-shadow:
-      inset 0 1px 0 rgb(255 255 255 / 0.14),
-      0 12px 40px rgb(0 0 0 / 0.28);
+    background: rgb(var(--c-surface));
+    border-color: rgb(255 255 255 / 0.12);
+    box-shadow: 0 24px 70px rgb(0 0 0 / 0.62);
   }
   .glass-bar {
-    background: rgb(var(--c-page) / 0.72);
-    -webkit-backdrop-filter: blur(18px) saturate(1.5);
-    backdrop-filter: blur(18px) saturate(1.5);
-    box-shadow: inset 0 -1px 0 rgb(255 255 255 / 0.08), inset 0 1px 0 rgb(255 255 255 / 0.06);
+    background: rgb(var(--c-page) / 0.96);
+    box-shadow: inset 0 -1px 0 rgb(255 255 255 / 0.08);
   }
 }
 :root .glass, :root .glass-bar {
   border-color: rgb(var(--c-line) / 0.8);
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.65),
-    0 12px 40px rgb(15 23 42 / 0.10);
+  box-shadow: 0 24px 70px rgb(15 23 42 / 0.18);
 }
 
 /* 页面切换入场：淡入 + 轻微上移，只用 transform/opacity，iPhone 上不掉帧 */
@@ -177,16 +162,14 @@ body {
   transform: scale(0.985);
 }
 
-/* 播放器浮层玻璃化：设置面板/右键菜单/提示气泡与站点浮层同一材质 */
+/* 播放器浮层：与站点浮层同一材质（实色深灰 + 细描边 + 大阴影） */
 .art-settings,
 .art-contextmenus,
 .art-info {
-  -webkit-backdrop-filter: blur(18px) saturate(1.5);
-  backdrop-filter: blur(18px) saturate(1.5);
-  background: rgb(13 20 31 / 0.78) !important;
+  background: rgb(23 23 23 / 0.96) !important;
   border: 1px solid rgb(255 255 255 / 0.12);
   border-radius: 12px;
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.12), 0 12px 40px rgb(0 0 0 / 0.35);
+  box-shadow: 0 24px 70px rgb(0 0 0 / 0.62);
 }
 .art-control {
   transition: opacity 0.25s ease, background-color 0.2s ease;
@@ -205,9 +188,9 @@ body {
   color: rgb(var(--c-on-accent)) !important;
 }
 
-/* 品牌渐变字（沿用旧版 LibreTV 的霓虹蓝→霓虹粉） */
+/* 品牌渐变字（品牌红 → 柔红） */
 .brand-gradient {
-  background: linear-gradient(to right, #00ccff, #ff3c78);
+  background: linear-gradient(to right, #f6121d, #c1858a);
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
@@ -219,13 +202,38 @@ body {
   width: 8px;
   height: 8px;
   border-radius: 9999px;
-  background: #ef4444;
+  background: #e50914;
   animation: live-breathe 2s ease-in-out infinite;
 }
 @keyframes live-breathe {
-  0%, 100% { opacity: 1; box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.5); }
-  50% { opacity: 0.55; box-shadow: 0 0 0 4px rgba(239, 68, 68, 0); }
+  0%, 100% { opacity: 1; box-shadow: 0 0 0 0 rgba(229, 9, 20, 0.5); }
+  50% { opacity: 0.55; box-shadow: 0 0 0 4px rgba(229, 9, 20, 0); }
 }
+
+/* 横向滑动行（shelf）：隐藏滚动条，保留触摸/滚轮横滑 */
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* 本会话已展示过启动页时，后续整页加载直接隐藏（只有冷启动出现） */
+html.splash-seen #app-splash {
+  display: none !important;
+}
+
+/* 启动页三点加载动画 */
+@keyframes splash-dot {
+  0%, 60%, 100% { transform: translateY(0); opacity: 0.35; }
+  30% { transform: translateY(-6px); opacity: 1; }
+}
+.splash-dot {
+  animation: splash-dot 1.2s ease-in-out infinite;
+}
+.splash-dot:nth-child(2) { animation-delay: 0.15s; }
+.splash-dot:nth-child(3) { animation-delay: 0.3s; }
 
 /*
  * iOS Safari 在聚焦字号小于 16px 的输入框时会强制放大整页，
