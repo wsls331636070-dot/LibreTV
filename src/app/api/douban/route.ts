@@ -17,7 +17,11 @@ export async function GET(req: Request) {
 
   try {
     const items = await fetchDoubanRecommend(type, tag, pageStart, pageSize);
-    return NextResponse.json({ items });
+    // 推荐列表变化慢：边缘缓存 5 分钟 + 10 分钟 stale-while-revalidate，二次打开近乎秒回
+    return NextResponse.json(
+      { items },
+      { headers: { 'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600' } }
+    );
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : '豆瓣推荐获取失败' },

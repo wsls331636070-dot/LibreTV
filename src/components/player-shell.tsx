@@ -234,6 +234,31 @@ export function PlayerShell({
   // 刚跳过的片段：给一个撤销窗口，误标导致跳掉正片时不必手动拖回去
   const [undoSkip, setUndoSkip] = useState<{ from: number; segment: ResolvedSegment } | null>(null);
   const undoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // 已预热过的下一集地址：同一地址只预热一次（按地址去重，换集后新地址自然重新触发）
+  const nextWarmedRef = useRef<string | null>(null);
+
+  /**
+   * 播放预连接：把媒体源 origin 的 preconnect/dns-prefetch 注入 head，
+   * 点播/换集时省掉 DNS+TLS 握手。按 origin 去重，同源跳过，卸载不清理（连接复用无害）。
+   */
+  const preconnectOrigin = (rawUrl: string) => {
+    try {
+      const origin = new URL(rawUrl, window.location.href).origin;
+      if (!origin || origin === window.location.origin) return;
+      if (document.head.querySelector(`link[rel="preconnect"][href="${origin}"]`)) return;
+      const pre = document.createElement('link');
+      pre.rel = 'preconnect';
+      pre.href = origin;
+      pre.crossOrigin = 'anonymous';
+      document.head.appendChild(pre);
+      const dns = document.createElement('link');
+      dns.rel = 'dns-prefetch';
+      dns.href = origin;
+      document.head.appendChild(dns);
+    } catch {
+      /* 地址非法时忽略 */
+    }
+  };
 
   const showHint = (text: string) => {
     setHint(text);
@@ -250,7 +275,7 @@ export function PlayerShell({
       debug: false,
       enableWorker: true,
       backBufferLength: 90,
-      maxBufferLength: cacheEnabled ? 120 : 30,
+      maxBufferLength: cacheEnabled ? 120 : 60,
       maxMaxBufferLength: cacheEnabled ? 600 : 60,
       maxBufferSize: (cacheEnabled ? 90 : 30) * 1000 * 1000,
       maxBufferHole: 0.5,
@@ -258,7 +283,9 @@ export function PlayerShell({
       fragLoadingRetryDelay: 1000,
       manifestLoadingMaxRetry: 3,
       manifestLoadingRetryDelay: 1000,
-      startLevel: -1,
+      // 最低档起播 + 按播放器尺寸封顶档位：弱网先出画，ABR 探明带宽后自动升清
+      startLevel: 0,
+      capLevelToPlayerSize: true,
       abrEwmaDefaultEstimate: 500_000,
       appendErrorMaxRetry: 5,
       // 组合 loader：广告过滤（blockAd 随设置）+ 片段缓存命中（cacheEnabled）
@@ -397,6 +424,7 @@ export function PlayerShell({
     restoreCleanupRef.current = null;
     hlsRef.current?.destroy();
     currentMediaUrlRef.current = mediaUrl;
+    preconnectOrigin(mediaUrl);
     const hls = new Hls(buildHlsConfig());
     hlsRef.current = hls;
 
@@ -808,6 +836,24 @@ export function PlayerShell({
         // 用 currentMediaUrlRef（代理回退后的实际地址）：否则预取的 key 与
         // loader 读取的 key 不一致，缓存永不命中且直连 fetch 白耗流量
         ensurePrefetch(currentMediaUrlRef.current, art.currentTime);
+      }
+
+      // 下一集轻量预热：进度过 80% 且有下一集时，拉一次下一集 m3u8 只取回丢弃，
+      // 预热 DNS/TLS 连接与 CDN 边缘缓存，换集起播更快。同一地址只触发一次；
+      // 与片段缓存的整集预取（ensurePrefetch 的 onProgress 链路）互补，不依赖缓存开关。
+      const nextUrl = propsRef.current.nextUrl;
+      if (
+        nextUrl &&
+        Number.isFinite(art.duration) &&
+        art.duration > 0 &&
+        art.currentTime / art.duration > 0.8 &&
+        nextWarmedRef.current !== nextUrl
+      ) {
+        nextWarmedRef.current = nextUrl;
+        preconnectOrigin(nextUrl);
+        fetch(nextUrl).catch(() => {
+          /* 预热失败无副作用，换集时正常加载 */
+        });
       }
 
       // —— 跳过片段判定 ——

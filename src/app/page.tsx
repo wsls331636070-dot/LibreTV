@@ -52,6 +52,8 @@ function HomeContent() {
   /** 流式搜索中已结算的源（data 就绪前用于增量渲染） */
   const [streamedOutcomes, setStreamedOutcomes] = useState<SourceSearchOutcome[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
+  /** 输入防抖自动搜索的计时器：停输 300ms 才真正发起，避免逐字打满 16 源搜索 */
+  const autoSearchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // URL 驱动搜索：?s= 变化时回填输入框
   useEffect(() => {
@@ -121,19 +123,37 @@ function HomeContent() {
   // 最近搜索改为搜索框下拉（聚焦展开、按输入过滤），不再常驻首屏
   const searchHistory = useSearchHistory(input);
 
-  const runSearch = (q: string) => {
+  const runSearch = (q: string, opts?: { auto?: boolean }) => {
+    // 手动与自动共用入口：任何一次正式搜索都取消待发的防抖自动搜索，防重复触发
+    if (autoSearchTimerRef.current) {
+      clearTimeout(autoSearchTimerRef.current);
+      autoSearchTimerRef.current = null;
+    }
     const query = q.trim().slice(0, 100);
     if (!query) {
-      toast('请输入搜索内容', 'info');
-      inputRef.current?.focus();
+      if (!opts?.auto) {
+        toast('请输入搜索内容', 'info');
+        inputRef.current?.focus();
+      }
       return;
     }
     if (selectedSources.length === 0) {
-      toast('请先在设置中添加并勾选点播源', 'warning');
+      if (!opts?.auto) toast('请先在设置中添加并勾选点播源', 'warning');
       return;
     }
     router.push(`/?s=${encodeURIComponent(query)}`, { scroll: false });
-    searchHistory.record(query);
+    // 自动搜索不写最近搜索：半截词会污染历史列表，用户回车/点选时才正式记录
+    if (!opts?.auto) searchHistory.record(query);
+  };
+
+  /** 输入防抖：停输 300ms 后自动搜索（与当前 URL 关键词相同则不重复发） */
+  const scheduleAutoSearch = (value: string) => {
+    if (autoSearchTimerRef.current) clearTimeout(autoSearchTimerRef.current);
+    autoSearchTimerRef.current = setTimeout(() => {
+      autoSearchTimerRef.current = null;
+      const query = value.trim().slice(0, 100);
+      if (query && query !== urlQuery) runSearch(query, { auto: true });
+    }, 300);
   };
 
   const pickHistory = (text: string) => {
@@ -141,6 +161,13 @@ function HomeContent() {
     searchHistory.close();
     runSearch(text);
   };
+
+  // 卸载时清掉待发的防抖计时器
+  useEffect(() => {
+    return () => {
+      if (autoSearchTimerRef.current) clearTimeout(autoSearchTimerRef.current);
+    };
+  }, []);
 
   const isSearching = Boolean(urlQuery) && searchQuery.isFetching && !searchQuery.data;
   // 聚合数据未就绪时，用已结算源的结果增量渲染（健康源不再等坏源超时）
@@ -217,6 +244,7 @@ function HomeContent() {
                   onChange={(e) => {
                     setInput(e.target.value);
                     searchHistory.resetActive();
+                    scheduleAutoSearch(e.target.value);
                   }}
                   onFocus={searchHistory.onFocus}
                   onKeyDown={(e) => searchHistory.onKeyDown(e, pickHistory)}
@@ -238,6 +266,11 @@ function HomeContent() {
                     onClick={() => {
                       setInput('');
                       searchHistory.resetActive();
+                      // 清空须取消待发的防抖自动搜索，否则旧词会在 300ms 后被搜出去
+                      if (autoSearchTimerRef.current) {
+                        clearTimeout(autoSearchTimerRef.current);
+                        autoSearchTimerRef.current = null;
+                      }
                       inputRef.current?.focus();
                     }}
                     aria-label="清空"

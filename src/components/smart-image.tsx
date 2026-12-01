@@ -11,6 +11,8 @@ interface SmartImageProps {
   alt: string;
   className?: string;
   loading?: 'lazy' | 'eager';
+  /** 首屏关键图（如 Hero）传 'high'，让浏览器优先拉取 */
+  fetchPriority?: 'high' | 'low' | 'auto';
   /** 候选链耗尽后回调，调用方切换占位图等兜底 UI */
   onExhausted?: () => void;
 }
@@ -28,6 +30,7 @@ export function SmartImage({
   alt,
   className,
   loading = 'lazy',
+  fetchPriority,
   onExhausted,
 }: SmartImageProps) {
   const candidates = buildImageCandidates(url, mode, customProxy);
@@ -49,6 +52,8 @@ export function SmartImage({
       alt={alt}
       className={className}
       loading={loading}
+      decoding="async"
+      fetchPriority={fetchPriority}
       referrerPolicy="no-referrer"
       onError={() => setIdx((i) => i + 1)}
     />

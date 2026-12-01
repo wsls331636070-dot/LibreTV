@@ -36,13 +36,34 @@ const SEARCH_MAX_PAGES = (() => {
 /**
  * 单源总死线（毫秒）：该源所有分页请求必须在时限内完成，到点中断在途请求并标记超时。
  * 没有它时慢源最坏要等「首页 8s + 后续页并行 8s」，拖垮整体响应。
- * 环境变量 SEARCH_SOURCE_TIMEOUT_MS 可配，默认 10s。
+ * 环境变量 SEARCH_SOURCE_TIMEOUT_MS 可配，默认 4s（熔断慢源，不阻塞整体返回）。
  */
 const SEARCH_SOURCE_TIMEOUT_MS = (() => {
-  const n = parseInt(process.env.SEARCH_SOURCE_TIMEOUT_MS || '10000', 10);
-  if (!Number.isFinite(n)) return 10000;
+  const n = parseInt(process.env.SEARCH_SOURCE_TIMEOUT_MS || '4000', 10);
+  if (!Number.isFinite(n)) return 4000;
   return Math.min(60000, Math.max(3000, n));
 })();
+
+/** 聚合并发上限：16+ 源同时全量并发会打满连接与上游限流，分批跑、逐个结算 */
+const SEARCH_CONCURRENCY = 8;
+
+/** 固定并发池 map：结果按下标回填保证顺序稳定，单个任务失败由任务自身兜底（searchSource 不抛） */
+async function mapWithConcurrency<T, R>(
+  items: T[],
+  limit: number,
+  fn: (item: T, index: number) => Promise<R>
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (next < items.length) {
+      const i = next++;
+      results[i] = await fn(items[i], i);
+    }
+  });
+  await Promise.all(workers);
+  return results;
+}
 
 /** AbortSignal.timeout / 源级死线中断均以 TimeoutError 语义呈现（直接抛出或挂在 cause 上） */
 function isTimeoutError(err: unknown): boolean {
@@ -224,7 +245,9 @@ export async function POST(req: Request) {
 
   const isStream = new URL(req.url).searchParams.get('stream') === '1';
   if (!isStream) {
-    const outcomes = await Promise.all(sources.map((source) => searchSource(source, wd)));
+    const outcomes = await mapWithConcurrency(sources, SEARCH_CONCURRENCY, (source) =>
+      searchSource(source, wd)
+    );
     const payload = aggregateOutcomes(outcomes, wd, filterAdult);
     setCache(cacheKey, payload, SEARCH_CACHE_TTL);
     return NextResponse.json(payload);
@@ -243,17 +266,15 @@ export async function POST(req: Request) {
         }
       };
 
-      // 逐源结算即推送；outcomes 按下标回填保证聚合顺序稳定
+      // 逐源结算即推送；并发池限流，outcomes 按下标回填保证聚合顺序稳定
       const outcomes: SourceSearchOutcome[] = new Array(sources.length);
-      await Promise.all(
-        sources.map(async (source, i) => {
-          const outcome = await searchSource(source, wd);
-          outcomes[i] = outcome;
-          // 中间结果与最终结果共用去重和过滤规则，避免无关/成人条目短暂出现在页面上。
-          const { list } = aggregateOutcomes([outcome], wd, filterAdult);
-          send({ type: 'source', ...outcome, list });
-        })
-      );
+      await mapWithConcurrency(sources, SEARCH_CONCURRENCY, async (source, i) => {
+        const outcome = await searchSource(source, wd);
+        outcomes[i] = outcome;
+        // 中间结果与最终结果共用去重和过滤规则，避免无关/成人条目短暂出现在页面上。
+        const { list } = aggregateOutcomes([outcome], wd, filterAdult);
+        send({ type: 'source', ...outcome, list });
+      });
 
       const payload = aggregateOutcomes(outcomes, wd, filterAdult);
       setCache(cacheKey, payload, SEARCH_CACHE_TTL);

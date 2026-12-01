@@ -120,6 +120,8 @@ export function Hero({ onPick }: { onPick: (title: string) => void }) {
             mode={imageProxyMode}
             customProxy={customImageProxy}
             alt=""
+            loading={i === index ? 'eager' : 'lazy'}
+            fetchPriority={i === index ? 'high' : undefined}
             className="h-full w-full object-cover blur-2xl scale-125 brightness-[0.55]"
           />
         </div>
@@ -192,6 +194,8 @@ export function Hero({ onPick }: { onPick: (title: string) => void }) {
                 mode={imageProxyMode}
                 customProxy={customImageProxy}
                 alt={active.title}
+                loading="eager"
+                fetchPriority="high"
                 className="h-full w-full object-cover"
               />
             </div>

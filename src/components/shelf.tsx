@@ -31,7 +31,12 @@ export function Shelf({
   };
 
   return (
-    <section aria-label={ariaLabel ?? title} className={cn('mb-10 sm:mb-12', className)}>
+    <section
+      aria-label={ariaLabel ?? title}
+      className={cn('mb-10 sm:mb-12', className)}
+      // 视口外分区跳过渲染/布局计算，长首页滚动更顺；containIntrinsicSize 给未渲染态一个接近真实的占位高度防滚动跳动
+      style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 380px' }}
+    >
       <div className="flex items-end justify-between gap-4 mb-3.5">
         <div className="flex items-baseline gap-2.5 min-w-0">
           <h2 className="text-[22px] sm:text-[28px] font-bold leading-tight text-content truncate">{title}</h2>

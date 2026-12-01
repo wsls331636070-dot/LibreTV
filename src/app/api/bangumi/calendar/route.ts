@@ -11,9 +11,13 @@ export async function GET(req: Request) {
 
   try {
     const days = await fetchBangumiCalendar();
-    return NextResponse.json({
-      days: Object.entries(days).map(([weekday, items]) => ({ weekday: Number(weekday), items })),
-    });
+    // 放送表按天变化：边缘缓存 5 分钟 + 10 分钟 stale-while-revalidate，二次打开近乎秒回
+    return NextResponse.json(
+      {
+        days: Object.entries(days).map(([weekday, items]) => ({ weekday: Number(weekday), items })),
+      },
+      { headers: { 'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600' } }
+    );
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : '新番放送表获取失败' },
