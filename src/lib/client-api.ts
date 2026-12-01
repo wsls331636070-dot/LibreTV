@@ -1,6 +1,6 @@
 'use client';
 
-import type { SearchResponse, SearchStreamEvent, SourceSearchOutcome, VideoDetail, DoubanResponse, BangumiCalendarResponse, AuthStatusResponse, SourceConfig, SearchResultItem, LivePlaylistResponse, LiveEpgResponse, SourceListPayload, QualityProbeItem, QualityProbeResult } from './types';
+import type { SearchResponse, SearchStreamEvent, SourceSearchOutcome, VideoDetail, DoubanMeta, DoubanResponse, BangumiCalendarResponse, AuthStatusResponse, SourceConfig, SearchResultItem, LivePlaylistResponse, LiveEpgResponse, SourceListPayload, QualityProbeItem, QualityProbeResult } from './types';
 
 /**
  * 客户端 API 封装。401 时触发全局事件打开登录框，
@@ -199,6 +199,19 @@ export const api = {
   douban: (type: 'movie' | 'tv', tag: string, pageStart: number, pageSize: number, signal?: AbortSignal) => {
     const sp = new URLSearchParams({ type, tag, pageStart: String(pageStart), pageSize: String(pageSize) });
     return request<DoubanResponse>(`/api/douban?${sp.toString()}`, { signal });
+  },
+
+  /** 弹幕：按片名 + 集数（1 起）取弹幕；无可用数据源时 comments 为空数组 */
+  danmaku: (title: string, episode: number, signal?: AbortSignal) => {
+    const sp = new URLSearchParams({ title, episode: String(episode) });
+    return request<{ comments: import('./types').DanmakuComment[]; source: string }>(`/api/danmaku?${sp.toString()}`, { signal });
+  },
+
+  /** 元数据增强：按片名查豆瓣评分/年份/简介；无匹配或接口不可用时 meta 为 null */
+  meta: async (title: string, signal?: AbortSignal): Promise<DoubanMeta | null> => {
+    const sp = new URLSearchParams({ title });
+    const data = await request<{ meta: DoubanMeta | null }>(`/api/meta?${sp.toString()}`, { signal });
+    return data.meta ?? null;
   },
 
   /** Bangumi 每日放送（免 key），首页推荐的另一数据源 */

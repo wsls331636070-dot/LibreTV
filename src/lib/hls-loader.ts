@@ -1,6 +1,6 @@
 import type HlsType from 'hls.js';
 import { stripAdGroups } from './m3u8';
-import { buildSegmentCacheKey, readCachedSegment, touchMeta } from './video-cache';
+import { buildSegmentCacheKey, readCachedPlaylist, readCachedSegment, touchMeta } from './video-cache';
 
 /**
  * hls.js loader 工厂：在同一个 loader 里组合「广告过滤」与「片段缓存命中」。
@@ -57,6 +57,26 @@ export function createHlsLoader(
               onSuccess(response, stats, ctx, networkDetails);
             };
           }
+          // 离线兜底：清单请求失败（断网/源站挂了）时，若本地缓存过这张清单就合成成功响应，
+          // 后续分片走下面的 cache-first 分支，整集即可离线播放。没缓存过则原样报错。
+          const onError = callbacks.onError;
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          callbacks.onError = (error: any, ctx: any, networkDetails: any, stats: any) => {
+            void readCachedPlaylist(context.url).then((text) => {
+              if (this.destroyed) return;
+              if (text != null) {
+                const now = performance.now();
+                const syntheticStats = {
+                  loading: { start: now - 50, first: now - 49, end: now },
+                  total: text.length,
+                  loaded: text.length,
+                };
+                callbacks.onSuccess({ url: context.url, data: text }, syntheticStats, ctx, networkDetails);
+              } else {
+                onError(error, ctx, networkDetails, stats);
+              }
+            });
+          };
           load(context, config, callbacks);
           return;
         }

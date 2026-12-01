@@ -259,6 +259,59 @@ export async function clearVideoCache(): Promise<void> {
   } catch { /* 忽略 */ }
 }
 
+/**
+ * 播放列表缓存（离线播放用）：m3u8 文本与分片存同一个 Cache，
+ * key 就是播放列表自身的绝对地址（与分片地址不会撞），
+ * 元数据走 segmentMeta 的负 index（-1 = master/单清单，-2 = 变体清单），
+ * 这样配额 LRU 与按集删除（deleteEpisodeCache）能一并管理。
+ */
+export async function putCachedPlaylist(
+  episodeKey: string,
+  playlistUrl: string,
+  text: string,
+  slot: -1 | -2
+): Promise<boolean> {
+  const store = cacheStore();
+  if (!store) return false;
+  const key = buildSegmentCacheKey(playlistUrl);
+  try {
+    const cache = await store.open(VIDEO_CACHE_NAME);
+    const body = new TextEncoder().encode(text);
+    await cache.put(
+      key,
+      new Response(body, {
+        headers: { 'Content-Type': 'application/vnd.apple.mpegurl', 'Content-Length': String(body.byteLength) },
+      })
+    );
+    await db.segmentMeta.put({
+      key,
+      episodeKey,
+      index: slot,
+      bytes: body.byteLength,
+      costMs: 50,
+      lastAccess: Date.now(),
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** 读离线缓存的播放列表文本；没有返回 null（loader 在网络失败时用它兜底） */
+export async function readCachedPlaylist(playlistUrl: string): Promise<string | null> {
+  const store = cacheStore();
+  if (!store) return null;
+  try {
+    const cache = await store.open(VIDEO_CACHE_NAME);
+    const hit = await cache.match(buildSegmentCacheKey(playlistUrl));
+    if (!hit) return null;
+    const text = await hit.text();
+    return text.includes('#EXTM3U') ? text : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function deleteEpisodeCache(episodeKey: string): Promise<void> {
   const store = cacheStore();
   try {

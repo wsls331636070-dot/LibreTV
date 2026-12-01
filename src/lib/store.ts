@@ -31,6 +31,16 @@ export interface AppSettings {
   doubanCategories: DoubanCategory[];
   autoplayNext: boolean;
   /**
+   * 自动优选最快源：进入播放页后对同名线路测速排序，
+   * 当前源明显更慢（或不可用）时自动切到最快源；播放致命错误时也用它兜底换源。
+   * 默认开启（站长定制需求）；关闭后恢复纯手动换源。
+   */
+  autoFastestSource: boolean;
+  /** 弹幕开关（播放器内按集匹配展示，默认开） */
+  danmakuEnabled: boolean;
+  /** 弹幕不透明度 0.3–1 */
+  danmakuOpacity: number;
+  /**
    * 音量放大（Web Audio 增益链，约 1.8 倍）：默认关闭。
    * 增益与 video.volume 相乘，对所有音量档位生效，会整体抬高响度，
    * 因此只作为用户显式开启的兜底，不作为出厂默认。
@@ -226,6 +236,8 @@ interface AppState extends AppSettings {
   liveSelectedUrls: string[];
   /** 收藏频道（按流 URL 唯一标识） */
   liveFavorites: string[];
+  /** 收藏频道的自定义分组：流 URL → 分组名（未分组的不在表里） */
+  liveFavGroups: Record<string, string>;
   /** 最近观看频道（上限 20） */
   liveRecent: LiveRecentEntry[];
   /** 测活结果缓存（6 小时有效，跨会话持久化） */
@@ -275,6 +287,7 @@ interface AppState extends AppSettings {
   /** 批量启停直播源：一次 set 完成，避免逐条 toggle 的 O(n) 次持久化 */
   toggleLiveSelectedMany: (urls: string[]) => void;
   toggleLiveFavorite: (channelUrl: string) => void;
+  setLiveFavGroup: (channelUrl: string, group?: string) => void;
   addLiveRecent: (entry: Omit<LiveRecentEntry, 'timestamp'>) => void;
   /** 删除单条最近观看（按流 URL） */
   removeLiveRecent: (channelUrl: string) => void;
@@ -343,6 +356,7 @@ export const useAppStore = create<AppState>()(
       liveSubscriptions: [],
       liveSelectedUrls: [],
       liveFavorites: [],
+      liveFavGroups: {},
       liveRecent: [],
       liveProbeResults: {},
       sourceHealth: {},
@@ -356,6 +370,9 @@ export const useAppStore = create<AppState>()(
       recommendSourceTouched: false,
       doubanCategories: [],
       autoplayNext: true,
+      autoFastestSource: true,
+      danmakuEnabled: true,
+      danmakuOpacity: 0.85,
       // 音量放大默认关闭：开启后对所有音量档位整体抬高约 1.8 倍，交给用户显式选择
       volumeBoost: false,
       // 细进度条默认开启：这是多年既有行为，新增的只是「可以关掉」的入口
@@ -690,10 +707,25 @@ export const useAppStore = create<AppState>()(
 
       toggleLiveFavorite: (channelUrl) => {
         const cur = get().liveFavorites;
-        set({
-          liveFavorites: cur.includes(channelUrl)
-            ? cur.filter((u) => u !== channelUrl)
-            : [...cur, channelUrl],
+        const removing = cur.includes(channelUrl);
+        set((state) => {
+          // 取消收藏时顺手清掉它的分组归属，避免残留映射
+          const liveFavGroups = { ...state.liveFavGroups };
+          if (removing) delete liveFavGroups[channelUrl];
+          return {
+            liveFavorites: removing ? cur.filter((u) => u !== channelUrl) : [...cur, channelUrl],
+            liveFavGroups,
+          };
+        });
+      },
+
+      setLiveFavGroup: (channelUrl, group) => {
+        set((state) => {
+          const liveFavGroups = { ...state.liveFavGroups };
+          const name = group?.trim().slice(0, 20);
+          if (name) liveFavGroups[channelUrl] = name;
+          else delete liveFavGroups[channelUrl];
+          return { liveFavGroups };
         });
       },
 
@@ -880,9 +912,14 @@ export const useAppStore = create<AppState>()(
       //     与旧行为完全一致，因此无需改写存量数据，仅借版本号让 migrate 跑一遍。
       // v9：首页推荐新增自定义栏目列表；老快照补空数组，继续使用内置分类。
       // 此前未声明 version 的存量数据会被视为 v0 并走 migrate 补齐。
-      version: 9,
+      version: 10,
       migrate: (persisted, version) => {
         const state = { ...((persisted ?? {}) as Partial<AppState>) };
+        // v10：自动优选最快源默认开启；老快照没有这个字段，缺省补 true（用户可在设置里关）
+        if (typeof state.autoFastestSource !== 'boolean') state.autoFastestSource = true;
+        if (typeof state.danmakuEnabled !== 'boolean') state.danmakuEnabled = true;
+        if (typeof state.danmakuOpacity !== 'number') state.danmakuOpacity = 0.85;
+        if (!state.liveFavGroups || typeof state.liveFavGroups !== 'object') state.liveFavGroups = {};
         if (!Array.isArray(state.liveRecent)) state.liveRecent = [];
         if (!Array.isArray(state.liveSubscriptions)) state.liveSubscriptions = [];
 
@@ -951,6 +988,7 @@ export const useAppStore = create<AppState>()(
         liveSubscriptions: s.liveSubscriptions,
         liveSelectedUrls: s.liveSelectedUrls,
         liveFavorites: s.liveFavorites,
+        liveFavGroups: s.liveFavGroups,
         liveRecent: s.liveRecent,
         sourceHealth: s.sourceHealth,
         qualityMap: s.qualityMap,
@@ -962,6 +1000,9 @@ export const useAppStore = create<AppState>()(
         recommendSourceTouched: s.recommendSourceTouched,
         doubanCategories: s.doubanCategories,
         autoplayNext: s.autoplayNext,
+        autoFastestSource: s.autoFastestSource,
+        danmakuEnabled: s.danmakuEnabled,
+        danmakuOpacity: s.danmakuOpacity,
         volumeBoost: s.volumeBoost,
         miniProgressBar: s.miniProgressBar,
         skipMarks: s.skipMarks,

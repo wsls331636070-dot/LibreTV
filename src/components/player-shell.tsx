@@ -14,6 +14,7 @@ import { attachVolumeBoost, type VolumeBoostHandle } from '@/lib/volume-boost';
 import { CONTROL_SHOW_CLASS, syncMiniProgressBar } from '@/lib/mini-progress-bar';
 import { loadCacheSettings } from '@/lib/video-cache';
 import { formatTime } from '@/lib/utils';
+import { DanmakuLayer } from './danmaku-layer';
 import { prefersTouchPointer } from '@/lib/touch-pointer';
 import {
   findActiveSegment,
@@ -104,6 +105,13 @@ interface PlayerShellProps {
   onQuality?: (height: number) => void;
   /** 恢复策略判源不可用（重试耗尽/格式硬失败）时回调：父级弹出换源面板 */
   onRequestSwitchSource?: (reason: string) => void;
+  /** 弹幕：按剧名 + 集数（1 起）匹配；未传标题则不加载 */
+  danmakuTitle?: string;
+  danmakuEpisode?: number;
+  danmakuEnabled?: boolean;
+  danmakuOpacity?: number;
+  /** 播放器控制条「弹」按钮：父级切换弹幕开关 */
+  onDanmakuToggle?: () => void;
   /** 控制条上的上一集 / 下一集：不在播放器里也能切集，省得回到页面按钮 */
   onPrevEpisode?: () => void;
   onNextEpisode?: () => void;
@@ -137,6 +145,11 @@ export function PlayerShell({
   onNextEpisode,
   hasPrevEpisode,
   hasNextEpisode,
+  danmakuTitle,
+  danmakuEpisode,
+  danmakuEnabled = false,
+  danmakuOpacity = 0.85,
+  onDanmakuToggle,
 }: PlayerShellProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -155,15 +168,35 @@ export function PlayerShell({
     pendingStart, onPendingStart, onPlayerApi, onRecordSegment,
     episodeKey, nextUrl, nextEpisodeKey,
     getRestorePosition, onTimeUpdate, onEnded, onPause, onQuality, onRequestSwitchSource,
-    onPrevEpisode, onNextEpisode, hasPrevEpisode, hasNextEpisode,
+    onPrevEpisode, onNextEpisode, hasPrevEpisode, hasNextEpisode, onDanmakuToggle,
   });
   propsRef.current = {
     url, title, adFilter, autoplayNext, skipMark, autoSkipSegments, volumeBoost, miniProgressBar,
     pendingStart, onPendingStart, onPlayerApi, onRecordSegment,
     episodeKey, nextUrl, nextEpisodeKey,
     getRestorePosition, onTimeUpdate, onEnded, onPause, onQuality, onRequestSwitchSource,
-    onPrevEpisode, onNextEpisode, hasPrevEpisode, hasNextEpisode,
+    onPrevEpisode, onNextEpisode, hasPrevEpisode, hasNextEpisode, onDanmakuToggle,
   };
+
+  // —— 弹幕：按剧名+集数拉取（服务端聚合弹弹play/B站），渲染层跟随 video 元素 ——
+  const [videoEl, setVideoEl] = useState<HTMLVideoElement | null>(null);
+  const [danmakuComments, setDanmakuComments] = useState<import('@/lib/types').DanmakuComment[]>([]);
+  useEffect(() => {
+    if (!danmakuEnabled || !danmakuTitle) {
+      setDanmakuComments([]);
+      return;
+    }
+    const controller = new AbortController();
+    import('@/lib/client-api')
+      .then(({ api }) => api.danmaku(danmakuTitle, danmakuEpisode ?? 1, controller.signal))
+      .then((data) => {
+        if (!controller.signal.aborted) setDanmakuComments(data.comments ?? []);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setDanmakuComments([]);
+      });
+    return () => controller.abort();
+  }, [danmakuEnabled, danmakuTitle, danmakuEpisode]);
 
   /** 上报实测画质：多次上报取大值由调用方决定，这里只管把拿到的高度传出去 */
   const reportQuality = (height: number) => {
@@ -566,6 +599,16 @@ export function PlayerShell({
           },
         },
         {
+          name: 'danmaku-toggle',
+          index: 21,
+          position: 'right',
+          html: '<span style="font-size:13px;font-weight:600;padding:0 2px">弹</span>',
+          tooltip: '弹幕开关',
+          click: () => {
+            propsRef.current.onDanmakuToggle?.();
+          },
+        },
+        {
           name: 'next-episode',
           index: 12,
           position: 'left',
@@ -583,6 +626,7 @@ export function PlayerShell({
       },
     });
     artRef.current = art;
+    setVideoEl(art.video as HTMLVideoElement);
 
     // 音量放大：起播后（src 已就绪）才挂 Web Audio 增益图，避免空 src / CORS 误判。
     // 默认关闭（设置项 volumeBoost）：不接入时完全不碰音频链路。
@@ -1114,6 +1158,9 @@ export function PlayerShell({
   return (
     <div className="relative w-full h-full">
       <div ref={containerRef} className="w-full h-full" style={{ WebkitTouchCallout: 'none' }} />
+      {danmakuEnabled && (
+        <DanmakuLayer video={videoEl} comments={danmakuComments} enabled={danmakuEnabled} opacity={danmakuOpacity} />
+      )}
       {showPoster && !error && (
         <div
           className="absolute inset-0 bg-black pointer-events-none"

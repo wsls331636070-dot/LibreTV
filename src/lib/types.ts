@@ -53,6 +53,30 @@ export interface DoubanItem {
   isTv?: boolean;
 }
 
+/** 一条弹幕（t = 出现时间/秒） */
+export interface DanmakuComment {
+  t: number;
+  text: string;
+  /** 十六进制颜色，缺省白色 */
+  color?: string;
+}
+
+/** 豆瓣元数据增强（按片名匹配，免 key 公开接口；匹配不上就缺省，绝不编造） */
+export interface DoubanMeta {
+  doubanId: string;
+  /** 豆瓣侧标题（可能带「第一季」等后缀，与站内标题不完全一致） */
+  title: string;
+  year?: string;
+  /** 豆瓣评分（10 分制），无评分时缺省 */
+  rating?: number;
+  ratingCount?: number;
+  /** 简介（豆瓣 intro，可能被截断） */
+  summary?: string;
+  cover?: string;
+  /** 豆瓣条目页 */
+  url: string;
+}
+
 export interface SourceSearchOutcome {
   sourceKey: string;
   ok: boolean;

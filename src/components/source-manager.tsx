@@ -586,6 +586,36 @@ function PlaybackPanel() {
           onChange={(v) => store.updateSettings({ autoplayNext: v })}
         />
         <ToggleRow
+          label="自动优选最快源"
+          description="进入播放页后自动对同名线路测速：当前源明显更慢或不可用时，在起播早期自动切到最快源（保留集数与进度）；播放中途源失效时也会自动切到下一个最快源。关闭后只保留手动「切换资源」"
+          checked={store.autoFastestSource}
+          onChange={(v) => store.updateSettings({ autoFastestSource: v })}
+        />
+        <ToggleRow
+          label="弹幕"
+          description="播放时按剧名与集数自动匹配弹幕（弹弹play / B 站公开弹幕）；播放器控制条的「弹」按钮也可临时开关。没有匹配到弹幕的剧集会静默无弹幕"
+          checked={store.danmakuEnabled}
+          onChange={(v) => store.updateSettings({ danmakuEnabled: v })}
+        />
+        {store.danmakuEnabled && (
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="text-sm text-content">弹幕透明度</div>
+              <div className="text-xs text-faint">数值越低越淡，当前 {Math.round(store.danmakuOpacity * 100)}%</div>
+            </div>
+            <input
+              type="range"
+              min={30}
+              max={100}
+              step={5}
+              value={Math.round(store.danmakuOpacity * 100)}
+              onChange={(e) => store.updateSettings({ danmakuOpacity: Number(e.target.value) / 100 })}
+              className="w-36 accent-[rgb(var(--c-accent))]"
+              aria-label="弹幕透明度"
+            />
+          </div>
+        )}
+        <ToggleRow
           label="自动跳过片段"
           description="命中片头/中段标记时跳到片段末尾，命中片尾标记时结束本集（是否连播下一集由「自动连播」决定）；关闭后三类都只显示跳过按钮（标记在播放页「跳过标记」中设置）"
           checked={store.autoSkipSegments}

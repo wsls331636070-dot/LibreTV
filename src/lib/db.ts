@@ -76,6 +76,44 @@ export interface DownloadTaskEntry {
   updatedAt: number;
 }
 
+/** 点播收藏条目（追剧更新提醒的数据基础） */
+export interface FavoriteEntry {
+  /** 主键：`${sourceKey}_${vodId}`（与历史同口径） */
+  id: string;
+  sourceKey: string;
+  sourceUrl?: string;
+  vodId: string;
+  title: string;
+  pic?: string;
+  typeName?: string;
+  year?: string;
+  /** 用户已确认看过的集数基线（收藏时与每次点开后更新到最新） */
+  episodeCount: number;
+  /** 最近一次检查到的源站总集数；大于 episodeCount 即「有更新」 */
+  latestCount?: number;
+  /** 最近一次检查更新的时间（节流用） */
+  lastCheckedAt?: number;
+  addedAt: number;
+  updatedAt: number;
+}
+
+/** 离线缓存条目：一集的全部 HLS 分片已写入 Cache Storage，可断网播放 */
+export interface OfflineEpisodeEntry {
+  /** 主键：`${sourceKey}:${vodId}:${episodeIndex}`（与 segmentMeta 的 episodeKey 同口径） */
+  episodeKey: string;
+  sourceKey: string;
+  sourceUrl?: string;
+  vodId: string;
+  title: string;
+  pic?: string;
+  episodeIndex: number;
+  /** 该集 m3u8 地址（播放时仍走它，loader 会在断网时用缓存兜底） */
+  url: string;
+  segments: number;
+  bytes: number;
+  createdAt: number;
+}
+
 export const db = new Dexie('libretv') as Dexie & {
   history: EntityTable<HistoryEntry, 'id'>;
   progress: EntityTable<ProgressEntry, 'key'>;
@@ -83,6 +121,8 @@ export const db = new Dexie('libretv') as Dexie & {
   liveProbe: EntityTable<LiveProbeEntry & { url: string }, 'url'>;
   segmentMeta: EntityTable<SegmentMetaEntry, 'key'>;
   downloads: EntityTable<DownloadTaskEntry, 'id'>;
+  favorites: EntityTable<FavoriteEntry, 'id'>;
+  offlineEpisodes: EntityTable<OfflineEpisodeEntry, 'episodeKey'>;
 };
 
 db.version(1).stores({
@@ -100,6 +140,12 @@ db.version(2).stores({
 db.version(3).stores({
   segmentMeta: 'key, episodeKey, lastAccess',
   downloads: 'id, createdAt',
+});
+
+// v4：点播收藏（追剧更新提醒）与离线缓存剧集清单
+db.version(4).stores({
+  favorites: 'id, updatedAt',
+  offlineEpisodes: 'episodeKey, createdAt',
 });
 
 export const MAX_HISTORY = 100;
@@ -192,6 +238,55 @@ export async function clearSearchHistory(): Promise<void> {
 export async function restoreSearchHistory(entries: SearchHistoryEntry[]): Promise<void> {
   if (entries.length === 0) return;
   await db.searchHistory.bulkPut(entries);
+}
+
+// —— 点播收藏 ——
+
+export function favoriteIdOf(sourceKey: string, vodId: string): string {
+  return `${sourceKey}_${vodId}`;
+}
+
+export async function getFavorite(sourceKey: string, vodId: string): Promise<FavoriteEntry | undefined> {
+  return db.favorites.get(favoriteIdOf(sourceKey, vodId));
+}
+
+export async function putFavorite(entry: Omit<FavoriteEntry, 'id' | 'addedAt' | 'updatedAt'> & { addedAt?: number }): Promise<void> {
+  const id = favoriteIdOf(entry.sourceKey, entry.vodId);
+  const existing = await db.favorites.get(id);
+  await db.favorites.put({
+    ...entry,
+    id,
+    addedAt: existing?.addedAt ?? entry.addedAt ?? Date.now(),
+    updatedAt: Date.now(),
+  });
+}
+
+export async function removeFavorite(sourceKey: string, vodId: string): Promise<void> {
+  await db.favorites.delete(favoriteIdOf(sourceKey, vodId));
+}
+
+/** 记录一次更新检查结果（最新集数 + 检查时间） */
+export async function updateFavoriteCheck(id: string, latestCount: number): Promise<void> {
+  await db.favorites.update(id, { latestCount, lastCheckedAt: Date.now() });
+}
+
+/** 用户点开该剧后把集数基线抬到最新：更新角标随之消失 */
+export async function markFavoriteSeen(id: string, latestCount: number): Promise<void> {
+  await db.favorites.update(id, { episodeCount: latestCount, latestCount, updatedAt: Date.now() });
+}
+
+// —— 离线缓存剧集 ——
+
+export async function listOfflineEpisodes(): Promise<OfflineEpisodeEntry[]> {
+  return db.offlineEpisodes.orderBy('createdAt').reverse().toArray();
+}
+
+export async function putOfflineEpisode(entry: OfflineEpisodeEntry): Promise<void> {
+  await db.offlineEpisodes.put(entry);
+}
+
+export async function removeOfflineEpisode(episodeKey: string): Promise<void> {
+  await db.offlineEpisodes.delete(episodeKey);
 }
 
 // —— 直播测活缓存（TTL 过滤由调用方负责，本层只管存取） ——

@@ -79,6 +79,7 @@ function useDebouncedValue<T>(value: T, delay: number): T {
 export function LiveChannelList({ channels, groups, currentUrl, onSelect, onFilteredChange }: ChannelListProps) {
   // 精确订阅：避免任何 store 字段变化（尤其测活节流写回）引发本组件重渲染
   const liveFavorites = useAppStore((s) => s.liveFavorites);
+  const liveFavGroups = useAppStore((s) => s.liveFavGroups);
   const liveRecent = useAppStore((s) => s.liveRecent);
   const imageProxyMode = useAppStore((s) => s.imageProxyMode);
   const customImageProxy = useAppStore((s) => s.customImageProxy);
@@ -152,8 +153,34 @@ export function LiveChannelList({ channels, groups, currentUrl, onSelect, onFilt
 
   /** 全部视图且无关键字时按分组折叠展示；收藏/最近/搜索结果保持扁平列表 */
   const accordion = view === 'all' && !normalizedKeyword;
+  /** 收藏视图且无关键字时按「自定义分组」分段展示（全展开，未分组垫底） */
+  const favGrouped = view === 'fav' && !normalizedKeyword;
 
   const rows = useMemo<ListRow[]>(() => {
+    if (favGrouped) {
+      const byGroup = new Map<string, LiveChannelItem[]>();
+      for (const c of filtered) {
+        const k = liveFavGroups[c.url] || '';
+        const bucket = byGroup.get(k);
+        if (bucket) bucket.push(c);
+        else byGroup.set(k, [c]);
+      }
+      const names = [...byGroup.keys()].filter((k) => k !== '');
+      const out: ListRow[] = [];
+      for (const g of [...names, ...(byGroup.has('') ? [''] : [])]) {
+        const list = byGroup.get(g) ?? [];
+        out.push({
+          kind: 'group',
+          key: `fav:${g || '__ungrouped__'}`,
+          group: `fav:${g}`,
+          label: g || '未分组',
+          count: list.length,
+          expanded: true,
+        });
+        for (const c of list) out.push({ kind: 'channel', key: c.url, channel: c });
+      }
+      return out;
+    }
     if (!accordion) {
       return filtered.map((c) => ({ kind: 'channel' as const, key: c.url, channel: c }));
     }
@@ -187,7 +214,7 @@ export function LiveChannelList({ channels, groups, currentUrl, onSelect, onFilt
       }
     }
     return out;
-  }, [accordion, filtered, groups, expandedGroup]);
+  }, [accordion, favGrouped, filtered, groups, expandedGroup, liveFavGroups]);
 
 
   // 口径与两个筛选按钮一致：绿点=分片级验证且吞吐达标（排除限速源），可播=任何验证级别通过
@@ -298,8 +325,11 @@ export function LiveChannelList({ channels, groups, currentUrl, onSelect, onFilt
       const row = rows[cursor];
       if (!row) return;
       e.preventDefault();
-      if (row.kind === 'group') toggleGroup(row.group);
-      else onSelect(row.channel);
+      if (row.kind === 'group') {
+        if (!row.group.startsWith('fav:')) toggleGroup(row.group);
+      } else {
+        onSelect(row.channel);
+      }
     }
   };
 
@@ -488,7 +518,9 @@ export function LiveChannelList({ channels, groups, currentUrl, onSelect, onFilt
                       count={row.count}
                       expanded={row.expanded}
                       cursor={cursor === vi.index}
-                      onClick={() => toggleGroup(row.group)}
+                      onClick={() => {
+                        if (!row.group.startsWith('fav:')) toggleGroup(row.group);
+                      }}
                     />
                   ) : (
                     <ChannelRow
@@ -502,6 +534,21 @@ export function LiveChannelList({ channels, groups, currentUrl, onSelect, onFilt
                       customProxy={customImageProxy}
                       onSelect={onSelect}
                       onRemoveRecent={view === 'recent' ? removeRecent : undefined}
+                      favGroupName={view === 'fav' ? liveFavGroups[row.channel.url] : undefined}
+                      onEditGroup={
+                        view === 'fav'
+                          ? () => {
+                              const channel = row.channel;
+                              const existing = [...new Set(Object.values(liveFavGroups))].filter(Boolean);
+                              const input = window.prompt(
+                                `给「${channel.name}」设置分组（留空 = 未分组）${existing.length ? `\n已有分组：${existing.join('、')}` : ''}`,
+                                liveFavGroups[channel.url] ?? ''
+                              );
+                              if (input === null) return;
+                              useAppStore.getState().setLiveFavGroup(channel.url, input.trim() || undefined);
+                            }
+                          : undefined
+                      }
                     />
                   )}
                 </div>
@@ -566,6 +613,8 @@ const ChannelRow = memo(function ChannelRow({
   customProxy,
   onSelect,
   onRemoveRecent,
+  favGroupName,
+  onEditGroup,
 }: {
   channel: LiveChannelItem;
   active: boolean;
@@ -578,6 +627,10 @@ const ChannelRow = memo(function ChannelRow({
   onSelect: (channel: LiveChannelItem) => void;
   /** 仅最近视图传入：删除该条观看记录 */
   onRemoveRecent?: (url: string) => void;
+  /** 仅收藏视图传入：该频道的自定义分组名（未分组为 undefined） */
+  favGroupName?: string;
+  /** 仅收藏视图传入：打开分组编辑 */
+  onEditGroup?: () => void;
 }) {
   const [logoFailed, setLogoFailed] = useState(false);
   // 虚拟列表会复用行实例：换台（logo 变化）时重置失败态，避免下一个频道误显首字母
@@ -685,6 +738,20 @@ const ChannelRow = memo(function ChannelRow({
             <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
             </svg>
+          </button>
+        )}
+        {/* 自定义分组（仅收藏视图）：点按改分组，收藏列表按分组分段展示 */}
+        {onEditGroup && (
+          <button
+            className="shrink-0 px-1.5 py-1 rounded text-[10px] text-faint hover:text-accent hover:bg-hover transition-colors"
+            aria-label="设置分组"
+            title={favGroupName ? `分组：${favGroupName}（点按修改）` : '设置分组'}
+            onClick={(e) => {
+              e.stopPropagation();
+              onEditGroup();
+            }}
+          >
+            {favGroupName || '分组'}
           </button>
         )}
         {/* 收藏星标（移动端常显，桌面 hover 出现） */}

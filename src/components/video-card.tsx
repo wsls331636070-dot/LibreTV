@@ -5,11 +5,13 @@ import type { SearchResultItem, SourceConfig } from '@/lib/types';
 import { useAppStore } from '@/lib/store';
 import { qualityKey } from '@/lib/quality';
 import { compactRemarks, formatRemarks, inferGroupRemarks } from '@/lib/remarks';
-import { cn } from '@/lib/utils';
+import { buildWatchUrl, cn } from '@/lib/utils';
+import { useRouter } from 'next/navigation';
 import { SmartImage } from './smart-image';
 import { QualityBadge } from './quality-badge';
 import { useQualityProbe } from './use-quality-probe';
 import { useInView } from './use-in-view';
+import { useDoubanMeta } from './use-douban-meta';
 
 // —— 跨源同名聚合 ——
 
@@ -83,6 +85,7 @@ export function AggregatedCard({
 }) {
   const imageProxyMode = useAppStore((s) => s.imageProxyMode);
   const customImageProxy = useAppStore((s) => s.customImageProxy);
+  const router = useRouter();
   const [imgFailed, setImgFailed] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const showImg = !!group.pic && !imgFailed;
@@ -103,6 +106,8 @@ export function AggregatedCard({
   // 单源卡片没有「展开」这一步：进入视口 500ms 后交给全局队列（并发 2），
   // 首屏能先亮，又不会把一屏十几张卡同时打向源站
   const { ref: inViewRef, inView } = useInView<HTMLDivElement>(!multi);
+  // 豆瓣评分：进视口后按片名查（服务端 24h 缓存），多源卡等展开再查，避免列表页批量请求
+  const doubanMeta = useDoubanMeta(group.name, multi ? expanded : inView);
   useEffect(() => {
     if (!multi && inView) probeQueued(group.items);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -145,7 +150,7 @@ export function AggregatedCard({
   return (
     <div
       ref={inViewRef}
-      className={cn('card', !multi && 'hover:scale-[1.02] hover:shadow-md', multi && expanded && 'ring-1 ring-accent/40')}
+      className={cn('card pressable', !multi && 'hover:scale-[1.02] hover:shadow-md', multi && expanded && 'ring-1 ring-accent/40')}
     >
       {/* 不用 h-full：展开面板需要撑高卡片，等高裁切会让面板不可见 */}
       <div
@@ -199,6 +204,9 @@ export function AggregatedCard({
             <div className="flex flex-wrap gap-1 mb-1.5">
               {group.typeName && <span className="tag bg-accent/15 text-accent">{group.typeName}</span>}
               {group.year && <span className="tag bg-purple-500/15 text-purple-600 dark:text-purple-300">{group.year}</span>}
+              {doubanMeta?.rating != null && (
+                <span className="tag bg-rating/15 text-rating font-semibold">★ {doubanMeta.rating.toFixed(1)}</span>
+              )}
               {adult && <span className="tag bg-pink-500/15 text-pink-600 dark:text-pink-400">(18+)</span>}
               {/* 单源卡片没有展开列表，画质只能在这里露出；失败态可点重试 */}
               {singleKey && (
@@ -212,9 +220,35 @@ export function AggregatedCard({
             <p className="text-xs text-muted line-clamp-2 mb-2">{group.remarks || '暂无介绍'}</p>
           </div>
           <div className="flex items-center justify-between gap-1.5 mt-auto pt-1.5 border-t border-line">
-            <span className="tag bg-chip text-muted truncate max-w-[80%]">
+            <span className="tag bg-chip text-muted truncate max-w-[55%]">
               {multi ? `${group.items.length} 个来源` : group.items[0].sourceName}
             </span>
+            {/* 直接播放：跳过详情弹窗，用第一个来源从第 1 集开始（想选集再点卡片进详情） */}
+            <button
+              type="button"
+              className="btn-primary btn-sm shrink-0"
+              aria-label={`直接播放 ${group.name}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                const item = group.items[0];
+                const cfg = sources?.find((s) => s.key === item.sourceKey);
+                router.push(
+                  buildWatchUrl({
+                    sourceKey: item.sourceKey,
+                    vodId: item.vodId,
+                    index: 0,
+                    title: item.name,
+                    sourceUrl: item.sourceUrl,
+                    detail: cfg?.detail,
+                  })
+                );
+              }}
+            >
+              <svg className="w-3 h-3" fill="currentColor" viewBox="0 0 24 24" aria-hidden>
+                <path d="M8 5v14l11-7z" />
+              </svg>
+              播放
+            </button>
             {multi && (
               <span className="flex items-center gap-1 shrink-0">
                 {/* 收起态先给结论：最高画质比「N 个来源」更影响要不要点开 */}

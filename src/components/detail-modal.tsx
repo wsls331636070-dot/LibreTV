@@ -15,6 +15,10 @@ import { copyToClipboard } from '@/lib/clipboard';
 import { EmptyState, ErrorState, LoadingState } from './states';
 import { useFocusTrap } from './use-focus-trap';
 import { Icon } from './icon';
+import { FavoriteButton } from './favorite-button';
+import { useDoubanMeta } from './use-douban-meta';
+import { db } from '@/lib/db';
+import { useLiveQuery } from 'dexie-react-hooks';
 
 /**
  * 详情弹窗：剧集列表 + 排序 + 复制链接。
@@ -88,10 +92,24 @@ export function DetailModal({ item, onClose }: { item: SearchResultItem | null; 
     return () => window.removeEventListener('keydown', handler);
   }, [item, onClose]);
 
+  // 豆瓣元数据增强：评分/年份/简介（匹配不上自动缺省，不影响 CMS 原有信息）
+  const doubanMeta = useDoubanMeta(item?.name, Boolean(item));
+
+  // 续看落点：有历史进度时主按钮直接回到上次那一集，少一次翻列表
+  const historyEntry = useLiveQuery(
+    () => (item ? db.history.get(`${item.sourceKey}_${item.vodId}`) : undefined),
+    [item?.sourceKey, item?.vodId]
+  );
+
   if (!item) return null;
 
   const episodes = detail ? (reversed ? [...detail.episodes].reverse() : detail.episodes) : [];
   const info = detail?.videoInfo;
+
+  const resumeIndex =
+    historyEntry && detail && historyEntry.episodeIndex < detail.episodes.length
+      ? historyEntry.episodeIndex
+      : 0;
 
   const play = (index: number) => {
     if (!detail || !detail.episodes[index]) return;
@@ -136,7 +154,7 @@ export function DetailModal({ item, onClose }: { item: SearchResultItem | null; 
         ref={panelRef}
         tabIndex={-1}
         // 手机：贴底全宽底部面板（顶部圆角 + 安全区）；平板/桌面：居中弹窗
-        className="bg-surface-raised rounded-t-2xl sm:rounded-xl w-full max-w-3xl shadow-2xl animate-slide-up outline-none max-h-[92dvh] sm:max-h-none flex flex-col"
+        className="glass rounded-t-2xl sm:rounded-xl w-full max-w-3xl shadow-2xl animate-slide-up outline-none max-h-[92dvh] sm:max-h-none flex flex-col"
         role="dialog"
         aria-modal="true"
         aria-label={`${item.name} 详情`}
@@ -146,7 +164,20 @@ export function DetailModal({ item, onClose }: { item: SearchResultItem | null; 
             <h2 className="text-lg font-semibold text-content break-words">{item.name}</h2>
             <span className="text-sm text-faint">{item.sourceName}</span>
           </div>
-          <button
+          <div className="flex items-center gap-1.5 shrink-0">
+            <FavoriteButton
+              target={{
+                sourceKey: item.sourceKey,
+                sourceUrl: item.sourceUrl,
+                vodId: item.vodId,
+                title: item.name,
+                pic: item.pic,
+                typeName: item.typeName,
+                year: item.year,
+                episodeCount: detail?.episodes.length,
+              }}
+            />
+            <button
             className="p-1.5 rounded-md text-muted hover:text-content hover:bg-hover shrink-0"
             onClick={onClose}
             aria-label="关闭"
@@ -154,7 +185,8 @@ export function DetailModal({ item, onClose }: { item: SearchResultItem | null; 
             <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
             </svg>
-          </button>
+            </button>
+          </div>
         </div>
 
         <div className="p-5 pt-4 pb-[calc(1.25rem_+_env(safe-area-inset-bottom))] sm:pb-5 flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-thin">
@@ -190,14 +222,42 @@ export function DetailModal({ item, onClose }: { item: SearchResultItem | null; 
                       ))}
                     </div>
                   )}
-                  {info?.desc && (
-                    <p className="text-sm text-muted leading-relaxed line-clamp-3">{info.desc}</p>
+                  {doubanMeta?.rating != null && (
+                    <div className="flex items-center gap-1.5 text-sm">
+                      <span className="text-faint">豆瓣评分:</span>
+                      <span className="tag bg-rating/15 text-rating font-semibold">★ {doubanMeta.rating.toFixed(1)}</span>
+                      {doubanMeta.ratingCount != null && (
+                        <span className="text-xs text-faint">{doubanMeta.ratingCount.toLocaleString()} 人评价</span>
+                      )}
+                      <a className="text-xs text-accent hover:underline" href={doubanMeta.url} target="_blank" rel="noreferrer">
+                        豆瓣详情
+                      </a>
+                    </div>
+                  )}
+                  {(info?.desc || doubanMeta?.summary) && (
+                    <p className="text-sm text-muted leading-relaxed line-clamp-3">
+                      {info?.desc || doubanMeta?.summary}
+                    </p>
                   )}
                 </div>
               </div>
 
               {episodes.length > 0 ? (
                 <>
+                  {/* 主操作：不用先翻集数列表，一键开始/继续播放 */}
+                  <button
+                    className="btn-primary w-full sm:w-auto px-6 py-2.5 text-sm font-medium mb-3"
+                    onClick={() => play(resumeIndex)}
+                  >
+                    <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 24 24" aria-hidden>
+                      <path d="M8 5v14l11-7z" />
+                    </svg>
+                    {historyEntry && resumeIndex > 0
+                      ? `继续播放 · 第 ${resumeIndex + 1} 集`
+                      : detail.episodes.length > 1
+                        ? '立即播放 · 第 1 集'
+                        : '立即播放'}
+                  </button>
                   <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                     <div className="flex items-center gap-2">
                       <button

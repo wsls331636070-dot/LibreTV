@@ -21,6 +21,11 @@ import {
   type SaveTarget,
 } from '@/lib/download-saver';
 import { Switch } from './settings-shared';
+import { useLiveQuery } from 'dexie-react-hooks';
+import Link from 'next/link';
+import { removeOfflineEpisode } from '@/lib/db';
+import { deleteEpisodeCache } from '@/lib/video-cache';
+import { buildWatchUrl } from '@/lib/utils';
 
 /**
  * 全局下载管理器（UI 采用本站 Drawer 模式）：
@@ -360,6 +365,9 @@ export function DownloadManager({ isOpen, onClose }: { isOpen: boolean; onClose:
   const entryLabel = (t: DownloadTaskEntry) =>
     t.status === 'completed' && t.savedToDisk === false ? '已生成，待保存' : statusLabel[t.status];
 
+  // 站内离线缓存（与「下载到文件」是两回事：存在浏览器缓存里，断网打开同一集可播）
+  const offlineEpisodes = useLiveQuery(() => db.offlineEpisodes.orderBy('createdAt').reverse().toArray(), [isOpen]);
+
   return (
     <Drawer open={isOpen} onClose={onClose} title="下载管理" width="max-w-lg">
       <div className="space-y-3">
@@ -382,6 +390,47 @@ export function DownloadManager({ isOpen, onClose }: { isOpen: boolean; onClose:
         {tasks.length === 0 && (
           <div className="py-10 text-center text-sm text-faint">
             暂无下载任务。在播放页点击「下载本集」开始。
+          </div>
+        )}
+        {offlineEpisodes && offlineEpisodes.length > 0 && (
+          <div className="space-y-2">
+            <p className="text-sm font-medium text-content pt-1">离线缓存（站内播放）</p>
+            <p className="text-xs text-faint -mt-1">
+              缓存存在浏览器本地：断网时打开对应剧集即可播放。iOS Safari 可能在存储紧张时自动清理，重要内容请用「下载本集」存成文件。
+            </p>
+            {offlineEpisodes.map((ep) => (
+              <div key={ep.episodeKey} className="card p-3 flex items-center gap-3">
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm text-content truncate">{ep.title}</p>
+                  <p className="text-xs text-faint">
+                    第 {ep.episodeIndex + 1} 集 · {ep.segments} 个分片 · {(ep.bytes / 1024 / 1024).toFixed(1)} MB
+                  </p>
+                </div>
+                <Link
+                  className="btn-primary btn-sm shrink-0"
+                  href={buildWatchUrl({
+                    sourceKey: ep.sourceKey,
+                    vodId: ep.vodId,
+                    index: ep.episodeIndex,
+                    title: ep.title,
+                    sourceUrl: ep.sourceUrl,
+                  })}
+                  onClick={onClose}
+                >
+                  播放
+                </Link>
+                <button
+                  type="button"
+                  aria-label="删除离线缓存"
+                  className="p-1.5 rounded bg-chip hover:bg-hover text-content transition-colors shrink-0"
+                  onClick={() => {
+                    void deleteEpisodeCache(ep.episodeKey).then(() => removeOfflineEpisode(ep.episodeKey));
+                  }}
+                >
+                  <Icon name="trash" className="w-4 h-4" />
+                </button>
+              </div>
+            ))}
           </div>
         )}
         {tasks.map((t) => (

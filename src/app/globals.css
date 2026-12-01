@@ -120,6 +120,78 @@ body {
   }
 }
 
+/*
+ * 液态玻璃（iOS 27 Liquid Glass 质感）：半透明底 + 背景模糊 + 细描边 + 顶部内高光。
+ * 用在浮层（顶栏、抽屉、弹窗、播放器设置面板）上；内容底色仍是原来的深色影音底，
+ * 玻璃只负责「漂浮层」的材质，不改变整体配色。
+ */
+@layer components {
+  .glass {
+    background: rgb(var(--c-surface) / 0.78);
+    -webkit-backdrop-filter: blur(18px) saturate(1.5);
+    backdrop-filter: blur(18px) saturate(1.5);
+    border-color: rgb(255 255 255 / 0.14);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.14),
+      0 12px 40px rgb(0 0 0 / 0.28);
+  }
+  .glass-bar {
+    background: rgb(var(--c-page) / 0.72);
+    -webkit-backdrop-filter: blur(18px) saturate(1.5);
+    backdrop-filter: blur(18px) saturate(1.5);
+    box-shadow: inset 0 -1px 0 rgb(255 255 255 / 0.08), inset 0 1px 0 rgb(255 255 255 / 0.06);
+  }
+}
+:root .glass, :root .glass-bar {
+  border-color: rgb(var(--c-line) / 0.8);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.65),
+    0 12px 40px rgb(15 23 42 / 0.10);
+}
+
+/* 页面切换入场：淡入 + 轻微上移，只用 transform/opacity，iPhone 上不掉帧 */
+@keyframes page-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.page-enter {
+  animation: page-in 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* 推荐网格卡片入场：轻微错峰，避免整屏同时闪入 */
+[data-recommendation-grid] > * {
+  animation: fade-in 0.35s ease-out both;
+}
+[data-recommendation-grid] > *:nth-child(2) { animation-delay: 0.03s; }
+[data-recommendation-grid] > *:nth-child(3) { animation-delay: 0.06s; }
+[data-recommendation-grid] > *:nth-child(4) { animation-delay: 0.09s; }
+[data-recommendation-grid] > *:nth-child(5) { animation-delay: 0.12s; }
+[data-recommendation-grid] > *:nth-child(6) { animation-delay: 0.15s; }
+[data-recommendation-grid] > *:nth-child(n + 7) { animation-delay: 0.18s; }
+
+/* 可点卡片的按压反馈：点下去有明确回弹，不再「点了没反应」 */
+.pressable {
+  transition: transform 0.15s ease-out, box-shadow 0.2s ease-out;
+}
+.pressable:active {
+  transform: scale(0.985);
+}
+
+/* 播放器浮层玻璃化：设置面板/右键菜单/提示气泡与站点浮层同一材质 */
+.art-settings,
+.art-contextmenus,
+.art-info {
+  -webkit-backdrop-filter: blur(18px) saturate(1.5);
+  backdrop-filter: blur(18px) saturate(1.5);
+  background: rgb(13 20 31 / 0.78) !important;
+  border: 1px solid rgb(255 255 255 / 0.12);
+  border-radius: 12px;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.12), 0 12px 40px rgb(0 0 0 / 0.35);
+}
+.art-control {
+  transition: opacity 0.25s ease, background-color 0.2s ease;
+}
+
 /* 行数截断 */
 .line-clamp-1 { display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
 .line-clamp-2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
@@ -177,11 +249,15 @@ body {
  * 只作用在粗指针（手指）环境，不影响桌面鼠标操作精度。
  */
 @media (pointer: coarse) {
+  /* iOS 人机规范：主要点按热区不小于 44px */
   .btn-sm {
-    @apply min-h-[36px] px-3;
+    @apply min-h-[44px] px-3;
+  }
+  .btn {
+    @apply min-h-[40px];
   }
   .chip {
-    @apply min-h-[28px] px-2.5;
+    @apply min-h-[32px] px-2.5;
   }
 }
 

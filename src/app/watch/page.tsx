@@ -28,6 +28,9 @@ import {
 import type { PlayerSkipApi } from '@/components/player-shell';
 import { useToast } from '@/components/toast';
 import { enqueueDownload } from '@/components/download-manager';
+import { FavoriteButton } from '@/components/favorite-button';
+import { cacheEpisodeOffline } from '@/lib/offline';
+import { useLiveQuery } from 'dexie-react-hooks';
 import { Icon } from '@/components/icon';
 import { useAuth } from '@/components/auth';
 import { resolveSource, useAppStore } from '@/lib/store';
@@ -40,7 +43,13 @@ import {
   upsertHistory,
   db,
 } from '@/lib/db';
-import { cn, formatTime } from '@/lib/utils';
+import { buildWatchUrl, cn, formatTime } from '@/lib/utils';
+import {
+  AUTO_SWITCH_EARLY_SECONDS,
+  pickAutoSwitchTarget,
+  pickFallbackTarget,
+  type SpeedCandidate,
+} from '@/lib/source-speed';
 
 /**
  * 播放页（唯一入口，替代旧版 watch.html → player.html 跳转链）。
@@ -144,6 +153,142 @@ function WatchContent() {
   );
   const skipMark = store.skipMarks[markKey];
   const markedCount = skipMark?.segments.length ?? 0;
+
+  // —— 线路测速与自动优选（功能：自动测速选源）——
+  // 进入播放页后在后台对「同名资源」的各源测速（口径同换源面板：详情接口耗时），
+  // 结果缓存于此：起播早期当前源明显更慢 → 自动切最快源；播放致命错误 → 兜底切下一个最快源。
+  // 离线缓存本集的进度态（按钮文案直接呈现）
+  const [offlineState, setOfflineState] = useState<{ status: 'idle' | 'working' | 'done' | 'error'; done: number; total: number }>({
+    status: 'idle',
+    done: 0,
+    total: 0,
+  });
+  // 已缓存过的集打开时直接显示「已缓存本集」
+  const offlineRecord = useLiveQuery(
+    () => (vodId ? db.offlineEpisodes.get(`${sourceKey}:${vodId}:${currentIndex}`) : undefined),
+    [sourceKey, vodId, currentIndex]
+  );
+  useEffect(() => {
+    if (offlineRecord) {
+      setOfflineState((s) =>
+        s.status === 'working' ? s : { status: 'done', done: offlineRecord.segments, total: offlineRecord.segments }
+      );
+    } else {
+      setOfflineState((s) => (s.status === 'working' ? s : { status: 'idle', done: 0, total: 0 }));
+    }
+  }, [offlineRecord]);
+  const speedCandidatesRef = useRef<SpeedCandidate[]>([]);
+  const speedRunKeyRef = useRef('');
+  const autoSwitchDoneRef = useRef(false);
+  const fallbackDoneRef = useRef<Set<number>>(new Set());
+
+  const switchToCandidate = useCallback(
+    (c: SpeedCandidate, message: string) => {
+      const position = Math.floor(playerApiRef.current?.getCurrentTime() ?? 0);
+      const targetIndex = currentIndex < c.episodes ? currentIndex : 0;
+      const url =
+        buildWatchUrl({
+          sourceKey: c.source.key,
+          vodId: c.vodId,
+          index: targetIndex,
+          title: videoTitle,
+          sourceUrl: c.source.url,
+          detail: c.source.detail,
+        }) + (position > 5 ? `&position=${position}` : '');
+      toast(message, 'success');
+      router.replace(url, { scroll: false });
+    },
+    [currentIndex, router, toast, videoTitle]
+  );
+
+  useEffect(() => {
+    if (!verified || !vodId || !store.autoFastestSource) return;
+    const runKey = `${sourceKey}:${vodId}`;
+    if (speedRunKeyRef.current === runKey) return;
+    speedRunKeyRef.current = runKey;
+    autoSwitchDoneRef.current = false;
+
+    // 候选源 = 已勾选源 + 当前源（分享链接进来的源可能没勾选，也要参与测速比较）
+    const seen = new Set<string>();
+    const sources = [...store.selectedKeys.map((k) => resolveSource(store, k)), source].filter(
+      (s): s is NonNullable<typeof s> => {
+        if (!s || seen.has(s.key)) return false;
+        seen.add(s.key);
+        return true;
+      }
+    );
+    if (sources.length < 2) return;
+
+    const controller = new AbortController();
+    (async () => {
+      try {
+        const { list } = await api.search(videoTitle, sources, store.yellowFilter, {
+          signal: controller.signal,
+        });
+        const title = videoTitle.trim();
+        const matched: { source: (typeof sources)[number]; vodId: string }[] = [];
+        for (const s of sources) {
+          const hits = list.filter((r) => r.sourceKey === s.key);
+          const hit =
+            hits.find((r) => (r.name || '').trim() === title) ??
+            hits.find((r) => (r.name || '').trim().startsWith(title));
+          if (hit) matched.push({ source: s, vodId: hit.vodId });
+        }
+        // 当前源本身必须在候选里（搜索没命中时用当前 id 兜底），否则无从比较
+        if (!matched.some((m) => m.source.key === sourceKey)) {
+          const cur = sources.find((s) => s.key === sourceKey);
+          if (cur) matched.push({ source: cur, vodId });
+        }
+        const candidates = await Promise.all(
+          matched.map(async (m) => {
+            const r = await api.detailSpeed(m.vodId, m.source, controller.signal);
+            return {
+              source: m.source,
+              vodId: m.vodId,
+              ok: r.ok,
+              ms: r.ms,
+              episodes: r.detail?.episodes.length ?? 0,
+              error: r.error,
+            } satisfies SpeedCandidate;
+          })
+        );
+        if (controller.signal.aborted) return;
+        speedCandidatesRef.current = candidates;
+
+        // 起播早期自动优选：已看太久就不打断了（卡顿兜底走 onRequestSwitchSource）
+        if (autoSwitchDoneRef.current) return;
+        const target = pickAutoSwitchTarget(candidates, sourceKey, vodId);
+        if (!target) return;
+        const position = playerApiRef.current?.getCurrentTime() ?? 0;
+        if (position > AUTO_SWITCH_EARLY_SECONDS) return;
+        autoSwitchDoneRef.current = true;
+        switchToCandidate(
+          target,
+          `已自动切换到更快的「${target.source.name}」${target.ms != null ? `（${target.ms}ms）` : ''}`
+        );
+      } catch {
+        // 测速是增强项：失败就维持当前源手动播放，不打扰用户
+      }
+    })();
+    return () => controller.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [verified, sourceKey, vodId, videoTitle, store.autoFastestSource]);
+
+  /** 播放器判源不可用时：优先自动切到下一个最快源，没有候选再弹换源面板 */
+  const handleRequestSwitchSource = useCallback(
+    (reason: string) => {
+      if (store.autoFastestSource && !fallbackDoneRef.current.has(currentIndex)) {
+        const target = pickFallbackTarget(speedCandidatesRef.current, sourceKey, vodId);
+        if (target) {
+          fallbackDoneRef.current.add(currentIndex);
+          switchToCandidate(target, `当前源${reason ? `（${reason}）` : ''}播放失败，已自动切换到「${target.source.name}」`);
+          return;
+        }
+      }
+      setSwitchOpen(true);
+    },
+    [store.autoFastestSource, currentIndex, sourceKey, vodId, switchToCandidate]
+  );
 
   // 中段两步态的起点：页面层持有，面板按钮与 Shift+S/E 共用同一份状态
   const [pendingStart, setPendingStart] = useState<number | null>(null);
@@ -286,8 +431,8 @@ function WatchContent() {
   }
 
   return (
-    <div className="min-h-screen flex flex-col">
-      <header className="sticky top-0 z-40 bg-surface/90 backdrop-blur border-b border-line">
+    <div className="min-h-screen flex flex-col page-enter">
+      <header className="sticky top-0 z-40 glass-bar border-b border-line/60 pt-[env(safe-area-inset-top)]">
         <div className="max-w-7xl mx-auto px-3 sm:px-4 h-14 flex items-center gap-1.5 sm:gap-3">
           <BackButton />
           <HomeButton />
@@ -299,6 +444,61 @@ function WatchContent() {
             </p>
           </div>
           <div className="ml-auto flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {vodId && (
+              <FavoriteButton
+                target={{
+                  sourceKey,
+                  sourceUrl: source?.url,
+                  vodId,
+                  title: videoTitle,
+                  pic: detailQuery.data?.videoInfo?.cover,
+                  typeName: detailQuery.data?.videoInfo?.typeName,
+                  year: detailQuery.data?.videoInfo?.year,
+                  episodeCount: episodes.length || undefined,
+                }}
+              />
+            )}
+            <button
+              className="btn-ghost btn-sm"
+              disabled={!currentUrl || offlineState.status === 'working'}
+              onClick={() => {
+                if (!currentUrl || !vodId) return;
+                setOfflineState({ status: 'working', done: 0, total: 0 });
+                void cacheEpisodeOffline(
+                  {
+                    episodeKey: `${sourceKey}:${vodId}:${currentIndex}`,
+                    sourceKey,
+                    sourceUrl: source?.url,
+                    vodId,
+                    title: videoTitle,
+                    pic: detailQuery.data?.videoInfo?.cover,
+                    episodeIndex: currentIndex,
+                    url: currentUrl,
+                  },
+                  (p) => setOfflineState({ status: 'working', done: p.done, total: p.total })
+                )
+                  .then(({ segments, bytes }) => {
+                    setOfflineState({ status: 'done', done: segments, total: segments });
+                    toast(
+                      `已离线缓存第 ${currentIndex + 1} 集（${segments} 个分片，${(bytes / 1024 / 1024).toFixed(1)} MB），断网打开本集即可播放`,
+                      'success'
+                    );
+                  })
+                  .catch((err: unknown) => {
+                    setOfflineState({ status: 'error', done: 0, total: 0 });
+                    toast(err instanceof Error ? err.message : '离线缓存失败', 'error');
+                  });
+              }}
+            >
+              <Icon name="download" className="w-3.5 h-3.5" />
+              {offlineState.status === 'working'
+                ? offlineState.total > 0
+                  ? `缓存中 ${offlineState.done}/${offlineState.total}`
+                  : '缓存中...'
+                : offlineState.status === 'done'
+                  ? '已缓存本集'
+                  : '离线缓存'}
+            </button>
             <button
               className="btn-ghost btn-sm"
               onClick={() => {
@@ -350,6 +550,16 @@ function WatchContent() {
                   onTimeUpdate={handleProgress}
                   onPause={handleProgress}
                   onEnded={handleEnded}
+                  onRequestSwitchSource={handleRequestSwitchSource}
+                  danmakuTitle={videoTitle}
+                  danmakuEpisode={currentIndex + 1}
+                  danmakuEnabled={store.danmakuEnabled}
+                  danmakuOpacity={store.danmakuOpacity}
+                  onDanmakuToggle={() => {
+                    const next = !store.danmakuEnabled;
+                    store.updateSettings({ danmakuEnabled: next });
+                    toast(next ? '弹幕已开启' : '弹幕已关闭', 'info');
+                  }}
                   hasPrevEpisode={currentIndex > 0}
                   hasNextEpisode={episodes.length > 0 && currentIndex < episodes.length - 1}
                   onPrevEpisode={() => goEpisode(currentIndex - 1)}
