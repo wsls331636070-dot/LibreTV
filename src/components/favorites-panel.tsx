@@ -160,6 +160,7 @@ function FavoriteItem({ fav }: { fav: FavoriteEntry }) {
                 customProxy={customImageProxy}
                 alt=""
                 className="w-10 h-14 object-cover rounded bg-chip"
+                posterCrop
                 onExhausted={() => setImgFailed(true)}
               />
             ) : (

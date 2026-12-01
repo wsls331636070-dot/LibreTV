@@ -8,7 +8,7 @@ import { Hero } from '@/components/hero';
 import { RecommendSection } from '@/components/douban-section';
 import { GuessYouLike } from '@/components/guess-you-like';
 import { DetailModal } from '@/components/detail-modal';
-import { AggregatedCard, aggregateResults } from '@/components/video-card';
+import { AggregatedCard, aggregateResults, type AggregatedGroup } from '@/components/video-card';
 import { useAppStore, resolveSource, isInDisabledSubscription, isSourceDisabled } from '@/lib/store';
 import { api } from '@/lib/client-api';
 import type { SearchResultItem, SourceSearchOutcome } from '@/lib/types';
@@ -49,6 +49,8 @@ function HomeContent() {
   const subscriptions = useAppStore((s) => s.subscriptions);
   const [input, setInput] = useState(urlQuery);
   const [detailItem, setDetailItem] = useState<SearchResultItem | null>(null);
+  /** 详情弹窗所属的聚合组：弹窗内换源只能在同组来源之间切换 */
+  const [detailGroup, setDetailGroup] = useState<AggregatedGroup | null>(null);
   /** 流式搜索中已结算的源（data 就绪前用于增量渲染） */
   const [streamedOutcomes, setStreamedOutcomes] = useState<SourceSearchOutcome[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -365,7 +367,10 @@ function HomeContent() {
                       key={group.key}
                       group={group}
                       sources={selectedSources}
-                      onOpen={(item) => setDetailItem(item)}
+                      onOpen={(item, g) => {
+                        setDetailItem(item);
+                        setDetailGroup(g);
+                      }}
                     />
                   ))}
                 </div>
@@ -414,7 +419,14 @@ function HomeContent() {
 
       <SiteFooter />
 
-      <DetailModal item={detailItem} onClose={() => setDetailItem(null)} />
+      <DetailModal
+        item={detailItem}
+        alternates={detailGroup?.items}
+        onClose={() => {
+          setDetailItem(null);
+          setDetailGroup(null);
+        }}
+      />
     </div>
   );
 }

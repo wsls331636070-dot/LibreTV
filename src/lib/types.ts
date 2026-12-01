@@ -129,6 +129,14 @@ export interface SearchResponse {
   failures: { sourceKey: string; error: string; timedOut?: boolean }[];
 }
 
+/** /api/category 分类浏览响应：一页多源聚合结果，hasMore 表示任一源还有下一页 */
+export interface CategoryResponse {
+  list: SearchResultItem[];
+  failures: { sourceKey: string; error: string; timedOut?: boolean }[];
+  page: number;
+  hasMore: boolean;
+}
+
 /** /api/search?stream=1 的 NDJSON 事件：逐源推送 + 最终聚合 */
 export type SearchStreamEvent =
   | ({ type: 'source' } & SourceSearchOutcome)

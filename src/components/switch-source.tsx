@@ -385,6 +385,7 @@ export function SwitchSourceModal({
                         customProxy={store.customImageProxy}
                         alt={c.result.name}
                         className="w-full h-full object-cover"
+                        posterCrop
                         onExhausted={() => setImgFailed((prev) => ({ ...prev, [key]: true }))}
                       />
                     ) : (

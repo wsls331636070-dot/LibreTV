@@ -46,8 +46,12 @@ import {
 import { buildWatchUrl, cn, formatTime } from '@/lib/utils';
 import {
   AUTO_SWITCH_EARLY_SECONDS,
+  candidateIdOf,
+  createFailoverState,
   pickAutoSwitchTarget,
-  pickFallbackTarget,
+  pickFailoverTarget,
+  recordFailover,
+  type FailoverState,
   type SpeedCandidate,
 } from '@/lib/source-speed';
 
@@ -180,7 +184,17 @@ function WatchContent() {
   const speedCandidatesRef = useRef<SpeedCandidate[]>([]);
   const speedRunKeyRef = useRef('');
   const autoSwitchDoneRef = useRef(false);
-  const fallbackDoneRef = useRef<Set<number>>(new Set());
+  // 自动换线记账（次数上限/冷却/已试排除）：以「影片+集数」为会话，换源不重置、换集才重置
+  const failoverRef = useRef<FailoverState | null>(null);
+  const failoverKeyRef = useRef('');
+  const failoverState = (): FailoverState => {
+    const key = `${videoTitle}|${currentIndex}`;
+    if (failoverKeyRef.current !== key || !failoverRef.current) {
+      failoverKeyRef.current = key;
+      failoverRef.current = createFailoverState(sourceKey, vodId);
+    }
+    return failoverRef.current;
+  };
 
   const switchToCandidate = useCallback(
     (c: SpeedCandidate, message: string) => {
@@ -262,6 +276,8 @@ function WatchContent() {
         const position = playerApiRef.current?.getCurrentTime() ?? 0;
         if (position > AUTO_SWITCH_EARLY_SECONDS) return;
         autoSwitchDoneRef.current = true;
+        // 优选切走的目标也记入已试：之后真卡住时兜底换线不会再切回这个慢源
+        failoverState().tried.add(candidateIdOf(target));
         switchToCandidate(
           target,
           `已自动切换到更快的「${target.source.name}」${target.ms != null ? `（${target.ms}ms）` : ''}`
@@ -274,19 +290,36 @@ function WatchContent() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [verified, sourceKey, vodId, videoTitle, store.autoFastestSource]);
 
-  /** 播放器判源不可用时：优先自动切到下一个最快源，没有候选再弹换源面板 */
+  /**
+   * 播放器判源不可用时（分片连续失败/致命错误）：优先自动换线续播——
+   * 按测速取最快的未试来源，保留当前进度与集数（switchToCandidate 内处理）；
+   * 次数用完（3 次）、冷却中、或没有备用源时，回落到手动换源面板。
+   */
   const handleRequestSwitchSource = useCallback(
     (reason: string) => {
-      if (store.autoFastestSource && !fallbackDoneRef.current.has(currentIndex)) {
-        const target = pickFallbackTarget(speedCandidatesRef.current, sourceKey, vodId);
+      if (store.autoFastestSource) {
+        const state = failoverState();
+        const target = pickFailoverTarget(
+          speedCandidatesRef.current,
+          state,
+          sourceKey,
+          vodId,
+          Date.now()
+        );
         if (target) {
-          fallbackDoneRef.current.add(currentIndex);
-          switchToCandidate(target, `当前源${reason ? `（${reason}）` : ''}播放失败，已自动切换到「${target.source.name}」`);
+          recordFailover(state, target, Date.now());
+          switchToCandidate(
+            target,
+            reason
+              ? `线路不稳定（${reason}），已自动切换到「${target.source.name}」续播`
+              : `线路不稳定，已自动切换到「${target.source.name}」续播`
+          );
           return;
         }
       }
       setSwitchOpen(true);
     },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [store.autoFastestSource, currentIndex, sourceKey, vodId, switchToCandidate]
   );
 

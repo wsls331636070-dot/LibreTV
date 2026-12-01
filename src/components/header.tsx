@@ -139,6 +139,9 @@ export function Header({ showSearch = false }: { showSearch?: boolean }) {
             <HeaderLink href="/charts" active={pathname === '/charts'} overlay={overlay}>
               榜单
             </HeaderLink>
+            <HeaderLink href="/categories" active={pathname === '/categories'} overlay={overlay}>
+              分类
+            </HeaderLink>
             <HeaderLink href="/about" active={pathname === '/about'} overlay={overlay}>
               关于
             </HeaderLink>
@@ -199,6 +202,9 @@ export function Header({ showSearch = false }: { showSearch?: boolean }) {
               </MenuRow>
               <MenuRow href="/charts" active={pathname === '/charts'} icon="chart" onNavigate={closeMenu}>
                 榜单
+              </MenuRow>
+              <MenuRow href="/categories" active={pathname === '/categories'} icon="filter" onNavigate={closeMenu}>
+                分类
               </MenuRow>
               <MenuRow href="/about" active={pathname === '/about'} icon="alert" onNavigate={closeMenu}>
                 关于

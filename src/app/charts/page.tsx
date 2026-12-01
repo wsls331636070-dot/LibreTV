@@ -8,6 +8,7 @@ import { Shelf, ShelfSkeleton, SHELF_ITEM_CLASS } from '@/components/shelf';
 import { DoubanCard } from '@/components/video-card';
 import { EmptyState } from '@/components/states';
 import { HOT_LISTS } from '@/components/douban-section';
+import { useInView } from '@/components/use-in-view';
 import { api } from '@/lib/client-api';
 import { useAppStore } from '@/lib/store';
 
@@ -57,41 +58,41 @@ function ChartShelf({
   label: string;
   onPick: (title: string) => void;
 }) {
+  // 滚动懒请求：shelf 接近视口才启用查询，未进入前渲染同高骨架占位防布局跳动。
+  // useInView 一次性置位（滚走不撤销），与首页同 queryKey 的缓存仍可直接复用。
+  const { ref, inView } = useInView<HTMLDivElement>(true, 0);
   const query = useQuery({
     queryKey: ['hot-list', listId],
     queryFn: ({ signal }) => api.hotList(listId, signal),
+    enabled: inView,
   });
   const items = query.data?.items ?? [];
 
-  if (query.isLoading) {
-    return (
-      <section aria-label={label} className="mb-10 sm:mb-12">
-        <h2 className="text-[22px] sm:text-[28px] font-bold leading-tight text-content mb-3.5">{label}</h2>
-        <ShelfSkeleton />
-      </section>
-    );
-  }
-  if (query.isError) {
-    return (
-      <div className="text-sm text-faint py-6">
-        <p>
-          {label}加载失败
-          <button className="btn-ghost btn-sm ml-3" onClick={() => void query.refetch()}>
-            重试
-          </button>
-        </p>
-      </div>
-    );
-  }
-  if (items.length === 0) return null;
-
   return (
-    <Shelf title={label}>
-      {items.map((item, i) => (
-        <div key={item.id} className={SHELF_ITEM_CLASS}>
-          <DoubanCard item={item} rank={i + 1} onClick={() => onPick(item.title)} />
+    <div ref={ref}>
+      {!inView || query.isLoading ? (
+        <section aria-label={label} className="mb-10 sm:mb-12">
+          <h2 className="text-[22px] sm:text-[28px] font-bold leading-tight text-content mb-3.5">{label}</h2>
+          <ShelfSkeleton />
+        </section>
+      ) : query.isError ? (
+        <div className="text-sm text-faint py-6">
+          <p>
+            {label}加载失败
+            <button className="btn-ghost btn-sm ml-3" onClick={() => void query.refetch()}>
+              重试
+            </button>
+          </p>
         </div>
-      ))}
-    </Shelf>
+      ) : items.length === 0 ? null : (
+        <Shelf title={label}>
+          {items.map((item, i) => (
+            <div key={item.id} className={SHELF_ITEM_CLASS}>
+              <DoubanCard item={item} rank={i + 1} onClick={() => onPick(item.title)} />
+            </div>
+          ))}
+        </Shelf>
+      )}
+    </div>
   );
 }

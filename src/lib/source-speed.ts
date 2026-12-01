@@ -76,3 +76,59 @@ export function pickFallbackTarget(
   );
   return ranked[0] ?? null;
 }
+
+// —— 播放中自动换线（分片连续失败兜底续播）的会话级记账 ——
+// 一次播放会话 = 同一部影片的同一集。换源不重置（否则两个坏源会无限对跳），
+// 换集/换片才重置（由调用方按「标题+集数」建新状态）。
+
+/** 一次会话内自动换线的次数上限，超限回落到手动换源面板 */
+export const MAX_AUTO_FAILOVER_ATTEMPTS = 3;
+/** 两次自动换线之间的最小间隔（毫秒）：防刚切过去的源秒挂时立刻再切、瞬间烧光次数 */
+export const FAILOVER_COOLDOWN_MS = 15_000;
+
+export interface FailoverState {
+  /** 已自动换线次数 */
+  attempts: number;
+  /** 已试过的来源标识（`${sourceKey}_${vodId}`）：试过的不再重复试 */
+  tried: Set<string>;
+  /** 上次自动换线的时刻（Date.now()），0 = 还没换过 */
+  lastSwitchAt: number;
+}
+
+export const candidateIdOf = (c: SpeedCandidate): string => `${c.source.key}_${c.vodId}`;
+
+export function createFailoverState(currentSourceKey: string, currentVodId: string): FailoverState {
+  return {
+    attempts: 0,
+    tried: new Set([`${currentSourceKey}_${currentVodId}`]),
+    lastSwitchAt: 0,
+  };
+}
+
+/**
+ * 兜底换线目标：候选按速度排序，排除当前源与已试过的源后取最快。
+ * 次数达上限、或距上次换线还在冷却期内时返回 null——调用方回落手动换源面板。
+ */
+export function pickFailoverTarget(
+  candidates: SpeedCandidate[],
+  state: FailoverState,
+  currentSourceKey: string,
+  currentVodId: string,
+  now: number
+): SpeedCandidate | null {
+  if (state.attempts >= MAX_AUTO_FAILOVER_ATTEMPTS) return null;
+  if (state.attempts > 0 && now - state.lastSwitchAt < FAILOVER_COOLDOWN_MS) return null;
+  const ranked = rankCandidates(candidates).filter(
+    (c) =>
+      !(c.source.key === currentSourceKey && String(c.vodId) === String(currentVodId)) &&
+      !state.tried.has(candidateIdOf(c))
+  );
+  return ranked[0] ?? null;
+}
+
+/** 记账：把目标记入已试、次数 +1、刷新冷却起点。调用方在真正发起切换时调用。 */
+export function recordFailover(state: FailoverState, target: SpeedCandidate, now: number): void {
+  state.tried.add(candidateIdOf(target));
+  state.attempts += 1;
+  state.lastSwitchAt = now;
+}

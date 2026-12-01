@@ -1,6 +1,7 @@
 'use client';
 
-import type { SearchResponse, SearchStreamEvent, SourceSearchOutcome, VideoDetail, DoubanMeta, DoubanResponse, BangumiCalendarResponse, AuthStatusResponse, SourceConfig, SearchResultItem, LivePlaylistResponse, LiveEpgResponse, SourceListPayload, QualityProbeItem, QualityProbeResult } from './types';
+import type { SearchResponse, SearchStreamEvent, SourceSearchOutcome, VideoDetail, DoubanMeta, DoubanResponse, BangumiCalendarResponse, AuthStatusResponse, SourceConfig, SearchResultItem, LivePlaylistResponse, LiveEpgResponse, SourceListPayload, QualityProbeItem, QualityProbeResult, CategoryResponse } from './types';
+import type { CategoryKind } from './categories';
 
 /**
  * 客户端 API 封装。401 时触发全局事件打开登录框，
@@ -140,6 +141,22 @@ export const api = {
     }
     return searchStream(wd, sources, filterAdult, onSource, signal);
   },
+
+  /** 分类浏览：服务端按统一题材聚合各源 CMS 分类列表，逐页拉取 */
+  category: (
+    category: string,
+    kind: CategoryKind,
+    page: number,
+    sources: SourceConfig[],
+    filterAdult: boolean,
+    signal?: AbortSignal
+  ): Promise<CategoryResponse> =>
+    request<CategoryResponse>('/api/category', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ category, kind, page, sources, filterAdult }),
+      signal,
+    }),
 
   detail: (id: string, source: SourceConfig, signal?: AbortSignal) => {
     const sp = new URLSearchParams({ id, source: JSON.stringify(source) });

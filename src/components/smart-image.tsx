@@ -13,6 +13,8 @@ interface SmartImageProps {
   loading?: 'lazy' | 'eager';
   /** 首屏关键图（如 Hero）传 'high'，让浏览器优先拉取 */
   fetchPriority?: 'high' | 'low' | 'auto';
+  /** 海报卡（2:3）专用：候选链首选 wsrv.nl 裁剪小图，失败回退原有链（见 buildImageCandidates） */
+  posterCrop?: boolean;
   /** 候选链耗尽后回调，调用方切换占位图等兜底 UI */
   onExhausted?: () => void;
 }
@@ -31,13 +33,14 @@ export function SmartImage({
   className,
   loading = 'lazy',
   fetchPriority,
+  posterCrop = false,
   onExhausted,
 }: SmartImageProps) {
-  const candidates = buildImageCandidates(url, mode, customProxy);
+  const candidates = buildImageCandidates(url, mode, customProxy, posterCrop);
   const [idx, setIdx] = useState(0);
 
   // 地址或加载方式变化时重置降级进度
-  useEffect(() => setIdx(0), [url, mode, customProxy]);
+  useEffect(() => setIdx(0), [url, mode, customProxy, posterCrop]);
   useEffect(() => {
     if (idx >= candidates.length) onExhausted?.();
     // 候选数组随 url/mode 变化，length 是充分的稳定信号

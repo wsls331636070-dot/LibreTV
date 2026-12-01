@@ -50,6 +50,20 @@ export function buildImageUrl(
   return url;
 }
 
+/** 海报裁剪尺寸：卡片实际渲染宽 128–330px，300×450（2:3）约为 1–2.3 倍图，清晰且体积小 */
+export const POSTER_CROP_WIDTH = 300;
+export const POSTER_CROP_HEIGHT = 450;
+
+/**
+ * wsrv.nl 图片代理裁剪地址：按 2:3 封面尺寸裁剪 + 转 WebP，豆瓣原图几百 KB 可降到几十 KB。
+ * 仅处理远程 http(s) 原图；本地/站内相对地址返回 undefined（不经代理）。
+ */
+export function buildWsrvUrl(url: string | undefined): string | undefined {
+  if (!url || !/^https?:\/\//i.test(url)) return undefined;
+  if (url.includes('wsrv.nl')) return undefined;
+  return `https://wsrv.nl/?url=${encodeURIComponent(url)}&w=${POSTER_CROP_WIDTH}&h=${POSTER_CROP_HEIGHT}&fit=cover&output=webp`;
+}
+
 /**
  * 封面图降级候选链，各模式首选地址失败后由 SmartImage 按序回退（onError 逐级尝试）：
  * - direct 模式：原站直连 → cmliussss 公共镜像（腾讯 / 阿里，仅豆瓣图）→ 内置代理。
@@ -58,11 +72,15 @@ export function buildImageUrl(
  * - proxy 模式：内置代理 → 公共镜像（仅豆瓣图）→ 原站直连。
  *   代理是全站封面的公共依赖，不能单点——代理故障时自动落到直连/镜像。
  * - custom 模式为单一地址：模板错误应显式暴露，不被静默回退掩盖。
+ * - posterCrop（海报卡专用）：在链首插入 wsrv.nl 裁剪图（体积小一个量级），
+ *   代理失败时 onError 自然回退到原有链（含原图），代理挂掉不会全站无图。
+ *   custom 模式是用户显式模板，不插入。
  */
 export function buildImageCandidates(
   url: string | undefined,
   mode: 'direct' | 'proxy' | 'custom',
-  customTemplate: string
+  customTemplate: string,
+  posterCrop = false
 ): string[] {
   const built = buildImageUrl(url, mode, customTemplate);
   if (!built || !url) return [];
@@ -72,11 +90,19 @@ export function buildImageCandidates(
         url.replace(/img\d+\.doubanio\.com/g, 'img.doubanio.cmliussss.com'),
       ]
     : [];
+  let chain: string[];
   if (mode === 'proxy') {
-    return [...new Set([built, ...mirrors, url])];
+    chain = [...new Set([built, ...mirrors, url])];
+  } else if (mode !== 'direct') {
+    chain = [built];
+  } else {
+    chain = [...new Set([built, ...mirrors, `/api/proxy?url=${encodeURIComponent(url)}`])];
   }
-  if (mode !== 'direct') return [built];
-  return [...new Set([built, ...mirrors, `/api/proxy?url=${encodeURIComponent(url)}`])];
+  if (posterCrop && mode !== 'custom') {
+    const wsrv = buildWsrvUrl(url);
+    if (wsrv) chain = [wsrv, ...chain.filter((c) => c !== wsrv)];
+  }
+  return chain;
 }
 
 export function validateSourceUrl(url: string): boolean {

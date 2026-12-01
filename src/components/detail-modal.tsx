@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { api } from '@/lib/client-api';
 import type { SearchResultItem, VideoDetail } from '@/lib/types';
 import { buildWatchUrl } from '@/lib/utils';
-import { formatRemarks } from '@/lib/remarks';
+import { compactRemarks, formatRemarks } from '@/lib/remarks';
 import { SmartImage } from './smart-image';
 import { useAppStore, resolveSource } from '@/lib/store';
 import { useToast } from './toast';
@@ -25,7 +25,16 @@ import { useLiveQuery } from 'dexie-react-hooks';
  * 剧集点击 → /watch 路由（URL 携带定位参数，可分享、可后退）。
  */
 
-export function DetailModal({ item, onClose }: { item: SearchResultItem | null; onClose: () => void }) {
+export function DetailModal({
+  item,
+  alternates,
+  onClose,
+}: {
+  item: SearchResultItem | null;
+  /** 同组（同名聚合）的全部来源：给出且多于 1 个时，弹窗内提供来源切换，切换按该源重新拉详情 */
+  alternates?: SearchResultItem[];
+  onClose: () => void;
+}) {
   const store = useAppStore();
   const router = useRouter();
   const { toast } = useToast();
@@ -36,11 +45,27 @@ export function DetailModal({ item, onClose }: { item: SearchResultItem | null; 
   const [posterFailed, setPosterFailed] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   const panelRef = useRef<HTMLDivElement>(null);
+  // 弹窗内切换到的来源。只在它仍属于当前组时才生效：换一部影片打开弹窗时，
+  // 上一组的选中天然不在新组里，自动回落到入口条目（默认第一个来源）。
+  const [picked, setPicked] = useState<SearchResultItem | null>(null);
+  const current =
+    picked &&
+    item &&
+    alternates?.some(
+      (a) => a.sourceKey === picked.sourceKey && String(a.vodId) === String(picked.vodId)
+    )
+      ? picked
+      : item;
+
+  // 关闭弹窗即忘掉本次换源：下次打开仍从入口条目（默认第一个来源）开始
+  useEffect(() => {
+    if (!item) setPicked(null);
+  }, [item]);
 
   // 打开时把焦点移入弹窗、Tab 圈闭在弹窗内、关闭后归还焦点
   useFocusTrap(Boolean(item), panelRef);
 
-  useEffect(() => setPosterFailed(false), [item?.pic, store.imageProxyMode, store.customImageProxy]);
+  useEffect(() => setPosterFailed(false), [current?.pic, store.imageProxyMode, store.customImageProxy]);
 
   // 弹窗打开期间锁定背景滚动
   useEffect(() => {
@@ -53,14 +78,14 @@ export function DetailModal({ item, onClose }: { item: SearchResultItem | null; 
   }, [item]);
 
   useEffect(() => {
-    if (!item) {
+    if (!current) {
       setDetail(null);
       setError('');
       return;
     }
-    const source = resolveSource(store, item.sourceKey, {
-      url: item.sourceUrl,
-      name: item.sourceName,
+    const source = resolveSource(store, current.sourceKey, {
+      url: current.sourceUrl,
+      name: current.sourceName,
     });
     if (!source) {
       setError('点播源配置不存在（可能已被删除），请在设置中重新添加');
@@ -72,7 +97,7 @@ export function DetailModal({ item, onClose }: { item: SearchResultItem | null; 
     const controller = new AbortController();
     abortRef.current = controller;
     api
-      .detail(item.vodId, source, controller.signal)
+      .detail(current.vodId, source, controller.signal)
       .then((d) => setDetail(d))
       .catch((err) => {
         if (err instanceof DOMException && err.name === 'AbortError') return;
@@ -81,7 +106,7 @@ export function DetailModal({ item, onClose }: { item: SearchResultItem | null; 
       .finally(() => setLoading(false));
     return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [item]);
+  }, [current]);
 
   useEffect(() => {
     if (!item) return;
@@ -93,15 +118,24 @@ export function DetailModal({ item, onClose }: { item: SearchResultItem | null; 
   }, [item, onClose]);
 
   // 豆瓣元数据增强：评分/年份/简介（匹配不上自动缺省，不影响 CMS 原有信息）
-  const doubanMeta = useDoubanMeta(item?.name, Boolean(item));
+  const doubanMeta = useDoubanMeta(current?.name, Boolean(current));
 
   // 续看落点：有历史进度时主按钮直接回到上次那一集，少一次翻列表
   const historyEntry = useLiveQuery(
-    () => (item ? db.history.get(`${item.sourceKey}_${item.vodId}`) : undefined),
-    [item?.sourceKey, item?.vodId]
+    () => (current ? db.history.get(`${current.sourceKey}_${current.vodId}`) : undefined),
+    [current?.sourceKey, current?.vodId]
   );
 
-  if (!item) return null;
+  if (!item || !current) return null;
+
+  /** 弹窗内换源：清掉上一源的详情/集序，按新源重新拉取（上方 effect 以 current 为依赖） */
+  const switchTo = (alt: SearchResultItem) => {
+    if (alt.sourceKey === current.sourceKey && String(alt.vodId) === String(current.vodId)) return;
+    setPicked(alt);
+    setDetail(null);
+    setError('');
+    setReversed(false);
+  };
 
   const episodes = detail ? (reversed ? [...detail.episodes].reverse() : detail.episodes) : [];
   const info = detail?.videoInfo;
@@ -113,14 +147,14 @@ export function DetailModal({ item, onClose }: { item: SearchResultItem | null; 
 
   const play = (index: number) => {
     if (!detail || !detail.episodes[index]) return;
-    addSearchHistory(item.name).catch(() => {});
+    addSearchHistory(current.name).catch(() => {});
     router.push(
       buildWatchUrl({
-        sourceKey: item.sourceKey,
-        vodId: item.vodId,
+        sourceKey: current.sourceKey,
+        vodId: current.vodId,
         index,
-        title: item.name,
-        sourceUrl: item.sourceUrl,
+        title: current.name,
+        sourceUrl: current.sourceUrl,
       })
     );
   };
@@ -157,23 +191,24 @@ export function DetailModal({ item, onClose }: { item: SearchResultItem | null; 
         className="glass rounded-t-2xl sm:rounded-xl w-full max-w-3xl shadow-2xl animate-slide-up outline-none max-h-[92dvh] sm:max-h-none flex flex-col"
         role="dialog"
         aria-modal="true"
-        aria-label={`${item.name} 详情`}
+        aria-label={`${current.name} 详情`}
       >
-        <div className="flex items-start justify-between gap-4 p-5 pb-3 border-b border-line shrink-0">
+        <div className="border-b border-line shrink-0">
+        <div className="flex items-start justify-between gap-4 p-5 pb-3">
           <div className="min-w-0">
-            <h2 className="text-lg font-semibold text-content break-words">{item.name}</h2>
-            <span className="text-sm text-faint">{item.sourceName}</span>
+            <h2 className="text-lg font-semibold text-content break-words">{current.name}</h2>
+            <span className="text-sm text-faint">{current.sourceName}</span>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
             <FavoriteButton
               target={{
-                sourceKey: item.sourceKey,
-                sourceUrl: item.sourceUrl,
-                vodId: item.vodId,
-                title: item.name,
-                pic: item.pic,
-                typeName: item.typeName,
-                year: item.year,
+                sourceKey: current.sourceKey,
+                sourceUrl: current.sourceUrl,
+                vodId: current.vodId,
+                title: current.name,
+                pic: current.pic,
+                typeName: current.typeName,
+                year: current.year,
                 episodeCount: detail?.episodes.length,
               }}
             />
@@ -188,6 +223,40 @@ export function DetailModal({ item, onClose }: { item: SearchResultItem | null; 
             </button>
           </div>
         </div>
+        {/* 同组来源切换：与换源面板同款横向 Tab；切换后按该源重新拉详情与集数 */}
+        {alternates && alternates.length > 1 && (
+          <div
+            className="flex gap-1.5 overflow-x-auto px-5 pb-3 scrollbar-thin"
+            role="tablist"
+            aria-label="选择来源"
+          >
+            {alternates.map((alt) => {
+              const active =
+                alt.sourceKey === current.sourceKey && String(alt.vodId) === String(current.vodId);
+              const label = compactRemarks(alt.remarks);
+              return (
+                <button
+                  key={`${alt.sourceKey}_${alt.vodId}`}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  className={cn(
+                    'shrink-0 flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs border transition-colors',
+                    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50',
+                    active
+                      ? 'border-accent bg-accent/10 text-accent'
+                      : 'border-line bg-chip text-muted hover:bg-hover'
+                  )}
+                  onClick={() => switchTo(alt)}
+                >
+                  <span className="max-w-[8rem] truncate font-medium">{alt.sourceName}</span>
+                  {label && <span className="text-[10px] tabular-nums opacity-70">{label}</span>}
+                </button>
+              );
+            })}
+          </div>
+        )}
+        </div>
 
         <div className="p-5 pt-4 pb-[calc(1.25rem_+_env(safe-area-inset-bottom))] sm:pb-5 flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-thin">
           {loading && <LoadingState label="正在获取剧集信息..." />}
@@ -197,17 +266,18 @@ export function DetailModal({ item, onClose }: { item: SearchResultItem | null; 
           {!loading && !error && detail && (
             <>
               <div className="flex gap-4 mb-4">
-                {item?.pic && !posterFailed && (
+                {current.pic && !posterFailed && (
                   <SmartImage
-                    url={item.pic}
+                    url={current.pic}
                     mode={store.imageProxyMode}
                     customProxy={store.customImageProxy}
-                    alt={item.name}
+                    alt={current.name}
                     // self-start 不能省：这一行是 flex（默认 align-items: stretch），
                     // 少了它海报会被信息列的高度拉变形，aspect-[2/3] 让位给拉伸高度，
                     // 手机与桌面同样中招（原实现的 self-center sm:self-start 就是干这个的）。
                     className="w-20 sm:w-32 aspect-[2/3] object-cover rounded-lg bg-chip shrink-0 self-start"
                     loading="eager"
+                    posterCrop
                     onExhausted={() => setPosterFailed(true)}
                   />
                 )}
